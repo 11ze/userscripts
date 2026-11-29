@@ -169,12 +169,48 @@
                             </div>
                         </div>
                     </div>
-                                                                                        </div></section></div></div><style>.video_item{position:relative}.design-block{position:absolute;top:4px;right:4px;z-index:10;width:22px;height:22px;padding:0;border:1px solid rgba(255,255,255,.75);border-radius:50%;background:#dc3545;color:#fff;display:grid;place-items:center;cursor:pointer;opacity:0}.video_item:hover .design-block,.video_item:focus-within .design-block{opacity:1}.design-block svg{display:block;width:12px;height:12px;pointer-events:none}.design-block:hover{background:#c82333}</style>
+                                                                                        </div></section></div></div><style>
+.video_item{position:relative}
+.design-block{position:absolute;top:4px;right:4px;z-index:10;width:22px;height:22px;padding:0;border:1px solid rgba(255,255,255,.75);border-radius:50%;background:#dc3545;color:#fff;display:grid;place-items:center;cursor:pointer;opacity:0;font-size:11px;font-weight:500;line-height:1;white-space:nowrap;box-shadow:0 2px 8px #0004;box-sizing:border-box}
+.video_item:hover .design-block,.video_item:focus-within .design-block{opacity:1}
+.design-block svg{display:block;width:12px;height:12px;pointer-events:none}
+.design-block:hover{background:#c82333}
+.design-block.is-remove{left:4px;right:auto;width:auto;height:24px;padding:0 10px;border-radius:12px;border-color:rgba(255,255,255,.4);background:#dc3545;color:#fff;opacity:1;font-size:12px;font-weight:600;letter-spacing:.2px;box-shadow:0 3px 10px #0006}
+.design-block.is-remove:hover{background:#c82333;border-color:#c82333}
+.design-block.is-remove:focus-visible{outline:2px solid #fff;outline-offset:2px}
+</style>
 <script>
 'use strict';
 const cards=[...document.querySelectorAll('.video_item')];
-for(const card of cards){const name=card.querySelector('.video_item-title a').textContent.trim();card.dataset.designName=name;const b=document.createElement('button');b.className='design-block';b.setAttribute('aria-label','屏蔽'+name);b.innerHTML='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3L9 9M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>';b.addEventListener('click',()=>parent.postMessage({type:'agedm-block',name},location.origin));card.appendChild(b);}
-addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==parent||e.data.type!=='agedm-state')return;for(const card of cards){card.parentElement.hidden=e.data.enabled&&e.data.blocked.includes(card.dataset.designName);card.querySelector('button.design-block').hidden=!e.data.enabled;}});
+const blockIcon='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3L9 9M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>';
+for(const card of cards){
+  const name=card.querySelector('.video_item-title a').textContent.trim();
+  card.dataset.designName=name;
+  const b=document.createElement('button');
+  b.className='design-block';
+  b.dataset.action='block';
+  b.setAttribute('aria-label','屏蔽'+name);
+  b.innerHTML=blockIcon;
+  b.addEventListener('click',()=>parent.postMessage({type:b.dataset.action==='remove'?'agedm-unblock':'agedm-block',name},location.origin));
+  card.appendChild(b);
+}
+addEventListener('message',e=>{
+  if(e.origin!==location.origin||e.source!==parent||e.data.type!=='agedm-state')return;
+  const blocked=new Set(e.data.blocked);
+  for(const card of cards){
+    const name=card.dataset.designName;
+    const isBlocked=blocked.has(name);
+    card.parentElement.hidden=e.data.enabled&&isBlocked;
+    const b=card.querySelector('button.design-block');
+    const removable=!e.data.enabled&&isBlocked;
+    b.hidden=e.data.enabled?false:!isBlocked;
+    b.classList.toggle('is-remove',removable);
+    b.dataset.action=removable?'remove':'block';
+    b.setAttribute('aria-label',removable?'移出名单：'+name:'屏蔽'+name);
+    b.title=removable?'移出屏蔽名单':'屏蔽';
+    b.innerHTML=removable?'移出名单':blockIcon;
+  }
+});
 document.querySelectorAll('a,form').forEach(el=>el.addEventListener(el.tagName==='FORM'?'submit':'click',e=>e.preventDefault()));
 parent.postMessage({type:'agedm-ready',names:cards.map(c=>c.dataset.designName)},location.origin);
 </script></body></html>

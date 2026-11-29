@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         AGE 动漫优化
 // @namespace    https://github.com/11ze
-// @version      0.3.2
-// @description  2026-11-20 面板按钮/开关/关闭钮补过渡；2026-11-20 名单写入前重读、数据一致时不回写；2026-11-12 合并 AGE 屏蔽、豆瓣评分与 AGE / 哔哩哔哩 / 豆瓣跨站搜索，沿用原 AGE 存储格式
+// @version      0.3.4
+// @description  2026-11-28 右缘浮动「屏/开关」与卡片移出同步设计稿；2026-11-20 面板按钮/开关/关闭钮补过渡；2026-11-20 名单写入前重读、数据一致时不回写；2026-11-12 合并 AGE 屏蔽、豆瓣评分与 AGE / 哔哩哔哩 / 豆瓣跨站搜索，沿用原 AGE 存储格式
 // @author       11ze
 // @license      MIT
 // @match        *://*/*
@@ -31,8 +31,10 @@
   const HIDDEN_ATTR = 'data-11ze-hidden';
   const BTN_MARK = 'data-11ze-btn';
   const BTN_CLASS = 'agedm-11ze-block-btn';
+  const REMOVE_BTN_CLASS = 'agedm-11ze-remove-btn';
   const PANEL_CLASS = 'agedm-11ze-panel';
   const ENTRY_CLASS = 'agedm-11ze-entry';
+  const POWER_CLASS = 'agedm-11ze-power';
   const DIALOG_CLASS = 'agedm-11ze-dialog';
   const TOAST_CLASS = 'agedm-11ze-toast';
   const WEEKDAY_MARK = 'data-11ze-weekday';
@@ -46,6 +48,21 @@
   const SITE_DANGER_TEXT = '#ffabb3';
   // toast 用同色调带透明度（CSS 模板里没法对 hex 常量加 alpha，单独存一份）
   const SITE_SURFACE_ALPHA = 'rgba(52, 56, 69, 0.95)';
+  // 右缘状态钮与卡片移出胶囊的深色层：比站点背景再深一档，脱离海报时仍能压住画面
+  const SITE_POWER = '#262a34';
+  const SITE_POWER_TEXT = '#b6bbc7';
+  const SITE_POWER_HOVER = '#30343f';
+  const SITE_PILL_LINE = 'rgba(255, 255, 255, 0.4)';
+  const SITE_TOOLTIP_BG = '#15171e';
+  // 状态钮与空名单的文案集中一份，避免三处 ternary 各写一遍
+  const POWER_COPY = {
+    on: { text: '开', tip: '屏蔽已启用，点击停用', toast: '屏蔽已启用' },
+    off: { text: '关', tip: '屏蔽已停用，点击启用', toast: '屏蔽已停用' },
+  };
+  const EMPTY_COPY = {
+    on: '在动漫卡片上点击 ×，即可加入名单',
+    off: '启用屏蔽后，可在卡片上添加动漫',
+  };
 
   // 日文曜日 → 中文星期：update 页分组按钮是「今天 (土曜日)」这类文本
   const WEEKDAY_MAP = { 月: '周一', 火: '周二', 水: '周三', 木: '周四', 金: '周五', 土: '周六', 日: '周日' };
@@ -65,23 +82,78 @@
   }
 
   const UPDATE_CSS = `
-    .${ENTRY_CLASS} {
+    .${ENTRY_CLASS}, .${POWER_CLASS} {
       position: fixed;
-      top: 90px;
       right: 25px;
       z-index: 9998;
-      width: 36px;
-      height: 36px;
+      width: 40px;
+      height: 40px;
       padding: 0;
       border: none;
       border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: 0.5px;
+      line-height: 1;
+      cursor: pointer;
+      box-shadow: 0 4px 16px #0003, inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .${ENTRY_CLASS} {
+      top: 158px;
       background: ${SITE_ACCENT};
       color: #fff;
-      font-size: 15px;
-      cursor: pointer;
-      transition: background-color 0.15s ease;
     }
     .${ENTRY_CLASS}:hover { background: ${SITE_ACCENT_HOVER}; }
+    .${POWER_CLASS} {
+      top: 208px;
+      background: ${SITE_POWER};
+      color: ${SITE_POWER_TEXT};
+    }
+    .${POWER_CLASS}:hover { background: ${SITE_POWER_HOVER}; color: ${SITE_TEXT}; }
+    .${POWER_CLASS}[aria-checked="true"] {
+      background: ${SITE_ACCENT};
+      color: #fff;
+    }
+    .${POWER_CLASS}[aria-checked="true"]:hover { background: ${SITE_ACCENT_HOVER}; }
+    .${ENTRY_CLASS}::after, .${POWER_CLASS}::after {
+      content: attr(data-tip);
+      position: absolute;
+      top: 50%;
+      right: calc(100% + 9px);
+      z-index: 3;
+      padding: 6px 9px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 7px;
+      background: ${SITE_TOOLTIP_BG};
+      color: ${SITE_TEXT};
+      font-size: 11px;
+      font-weight: 400;
+      letter-spacing: 0;
+      line-height: 1.2;
+      white-space: nowrap;
+      box-shadow: 0 8px 22px #0007;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-50%) translateX(4px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+    .${ENTRY_CLASS}:hover::after, .${ENTRY_CLASS}:focus-visible::after,
+    .${POWER_CLASS}:hover::after, .${POWER_CLASS}:focus-visible::after {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+    @media (max-width: 650px) {
+      .${ENTRY_CLASS} { top: auto; bottom: 74px; right: 16px; }
+      .${POWER_CLASS} { top: auto; bottom: 24px; right: 16px; }
+    }
+    @media (hover: none) {
+      .${ENTRY_CLASS}::after, .${POWER_CLASS}::after { display: none; }
+    }
     .${BTN_CLASS} {
       display: none;
       position: absolute;
@@ -95,9 +167,11 @@
       border-radius: 50%;
       background: ${SITE_ACCENT};
       color: #fff;
-      font-size: 14px;
+      font-size: 11px;
+      font-weight: 500;
       box-sizing: border-box;
       place-items: center;
+      box-shadow: 0 2px 8px #0004;
       cursor: pointer;
       transition: background-color 0.15s ease, border-color 0.15s ease;
     }
@@ -109,6 +183,36 @@
       pointer-events: none;
     }
     .${BTN_CLASS}:hover { background: ${SITE_ACCENT_HOVER}; }
+    .${REMOVE_BTN_CLASS} {
+      position: absolute;
+      top: 4px;
+      right: auto;
+      left: 4px;
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      height: 24px;
+      padding: 0 10px;
+      box-sizing: border-box;
+      border: 1px solid ${SITE_PILL_LINE};
+      border-radius: 12px;
+      background: ${SITE_ACCENT};
+      color: #fff;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+      box-shadow: 0 3px 10px #0006;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .${REMOVE_BTN_CLASS}:hover {
+      border-color: ${SITE_ACCENT_HOVER};
+      background: ${SITE_ACCENT_HOVER};
+    }
+    .${REMOVE_BTN_CLASS}:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
     .${PANEL_CLASS} {
       position: fixed;
       top: 50%;
@@ -151,40 +255,6 @@
       font-size: 12px;
       font-weight: 400;
     }
-    .${PANEL_CLASS}-enable {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      margin: 0 24px 16px;
-      padding: 14px 16px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 9px;
-      background: rgba(255, 255, 255, 0.055);
-    }
-    .${PANEL_CLASS}-toggle {
-      flex-shrink: 0;
-      width: 38px;
-      height: 22px;
-      padding: 3px;
-      border: 0;
-      border-radius: 20px;
-      background: ${SITE_ACCENT};
-      cursor: pointer;
-      transition: background-color 0.15s ease;
-    }
-    .${PANEL_CLASS}-toggle::after {
-      content: '';
-      display: block;
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: #fff;
-      transform: translateX(16px);
-      transition: transform 0.18s ease;
-    }
-    .${PANEL_CLASS}-toggle[aria-checked="false"] { background: rgba(255, 255, 255, 0.3); }
-    .${PANEL_CLASS}-toggle[aria-checked="false"]::after { transform: translateX(0); }
     .${PANEL_CLASS}-list {
       flex-shrink: 1;
       min-height: 0;
@@ -245,6 +315,12 @@
       text-align: center;
       color: ${SITE_MUTED};
     }
+    .${PANEL_CLASS}-empty strong {
+      display: block;
+      margin-bottom: 5px;
+      color: ${SITE_TEXT};
+      font-weight: 500;
+    }
     .${PANEL_CLASS}-close {
       display: grid;
       place-items: center;
@@ -263,7 +339,8 @@
       height: 16px;
     }
     .${PANEL_CLASS}-close:hover { background: rgba(255, 255, 255, 0.055); }
-    .${PANEL_CLASS} button:focus-visible, .${ENTRY_CLASS}:focus-visible, .${BTN_CLASS}:focus-visible {
+    .${PANEL_CLASS} button:focus-visible, .${ENTRY_CLASS}:focus-visible, .${POWER_CLASS}:focus-visible,
+    .${BTN_CLASS}:focus-visible {
       outline: 2px solid ${SITE_TEXT};
       outline-offset: 3px;
     }
@@ -327,6 +404,16 @@
     .${DIALOG_CLASS}-box p {
       margin: 0 0 20px;
       color: ${SITE_MUTED};
+      overflow-wrap: anywhere;
+    }
+    .${DIALOG_CLASS}-target {
+      display: block;
+      margin-bottom: 20px;
+      padding: 14px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.055);
+      font-weight: 600;
       overflow-wrap: anywhere;
     }
     .${DIALOG_CLASS}-actions {
@@ -410,6 +497,7 @@
   let enabled = true;
   const injectedButtons = [];
   let entryBtn = null;
+  let powerBtn = null;
   // 面板元素引用：buildPanel 构建一次，null 即未构建
   let panelBox = null;
 
@@ -592,12 +680,16 @@
     return (card.querySelector('.video_item-title a')?.textContent ?? '').trim();
   }
 
-  // 全量重扫：命中且开关开 → 隐藏外层 col；此前由脚本隐藏的 → 恢复
+  // 全量重扫：命中且开关开 → 隐藏外层 col；此前由脚本隐藏的 → 恢复。
+  // 关闭屏蔽时名单内卡片改挂左上角「移出名单」，所以这里同时同步该按钮
   function scanCards() {
-    for (const card of document.querySelectorAll('.video_item')) {
+    const cards = [...document.querySelectorAll('.video_item')];
+    const titles = new Map();
+    for (const card of cards) {
       const col = card.closest('.col');
       if (!col) continue;
       const title = getCardTitle(card);
+      titles.set(card, title);
       if (enabled && title && blocklist.has(title)) {
         col.style.display = 'none';
         col.setAttribute(HIDDEN_ATTR, '1');
@@ -606,6 +698,7 @@
         col.removeAttribute(HIDDEN_ATTR);
       }
     }
+    syncRemoveButtons(cards, titles);
   }
 
   function appendCrossIcon(button) {
@@ -650,6 +743,41 @@
     for (const btn of injectedButtons.splice(0)) btn.remove();
     for (const card of document.querySelectorAll('.video_item')) {
       card.removeAttribute(BTN_MARK);
+    }
+  }
+
+  // 关闭屏蔽时，名单内卡片在封面左上角常驻「移出名单」；未屏蔽的卡片不显示。
+  // 点击复用面板的确认与移出流程，确认后 blocklist.remove 会再触发 scanCards 收掉按钮
+  function syncRemoveButtons(cards = [...document.querySelectorAll('.video_item')], titles = new Map()) {
+    for (const card of cards) {
+      const image = card.querySelector('.video_item--image');
+      if (!image) continue;
+      const title = titles.get(card) ?? getCardTitle(card);
+      const shouldShow = !enabled && title && blocklist.has(title);
+      const existing = image.querySelector(`.${REMOVE_BTN_CLASS}`);
+      if (!shouldShow) {
+        if (existing) existing.remove();
+        continue;
+      }
+      const label = `将${title}移出屏蔽名单`;
+      const tip = `把「${title}」移出屏蔽名单`;
+      if (existing) {
+        existing.setAttribute('aria-label', label);
+        existing.title = tip;
+        continue;
+      }
+      const btn = document.createElement('button');
+      btn.className = REMOVE_BTN_CLASS;
+      btn.type = 'button';
+      btn.textContent = '移出名单';
+      btn.setAttribute('aria-label', label);
+      btn.title = tip;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        removeFromBlocked(getCardTitle(card));
+      });
+      image.appendChild(btn);
     }
   }
 
@@ -724,18 +852,25 @@
     box.appendChild(header);
   }
 
-  // 自绘确认弹窗（原生 confirm 有可感知延迟）：确认/取消/点遮罩/Esc 均立即关闭
-  function showDialog(message) {
+  // 自绘确认弹窗（原生 confirm 有可感知延迟）：确认/取消/点遮罩/Esc 均立即关闭。
+  // 统一骨架供普通确认与移出确认复用；先 append 确认钮，CSS 的 order 会把它排在右侧
+  function showConfirmDialog({ title, message, target, confirmLabel }) {
     return showOverlay({
       escapeResult: false,
       build: (box, close) => {
-        appendDialogHeader(box, '确认操作', () => close(false));
+        appendDialogHeader(box, title, () => close(false));
         const msg = document.createElement('p');
         msg.textContent = message;
         box.appendChild(msg);
+        if (target) {
+          const targetEl = document.createElement('strong');
+          targetEl.className = `${DIALOG_CLASS}-target`;
+          targetEl.textContent = target;
+          box.appendChild(targetEl);
+        }
         const actions = document.createElement('div');
         actions.className = `${DIALOG_CLASS}-actions`;
-        actions.appendChild(mkBtn('确认', () => close(true)));
+        actions.appendChild(mkBtn(confirmLabel, () => close(true)));
         actions.appendChild(mkBtn('取消', () => close(false)));
         box.appendChild(actions);
       },
@@ -754,18 +889,38 @@
   async function addToBlocked(name) {
     const trimmed = String(name).trim();
     if (!trimmed) return;
-    if (!(await showDialog(`屏蔽「${trimmed}」？`))) return;
+    if (!(await showConfirmDialog({
+      title: '屏蔽这部动漫？',
+      message: '加入名单后，这部动漫将从更新页隐藏。',
+      target: trimmed,
+      confirmLabel: '确认屏蔽',
+    }))) return;
     blocklist.add(trimmed);
   }
 
+  // 移出确认：标题/后果/目标名与设计稿一致，动作按钮直接写「移出名单」
+  function showRemoveDialog(name) {
+    return showConfirmDialog({
+      title: '移出屏蔽名单？',
+      message: '移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示在更新页。',
+      target: name,
+      confirmLabel: '移出名单',
+    });
+  }
+
   async function removeFromBlocked(name) {
-    if (!(await showDialog(`把「${name}」移出屏蔽名单？`))) return;
+    if (!(await showRemoveDialog(name))) return;
     blocklist.remove(name);
   }
 
   async function clearBlocked() {
     const size = blocklist.items().length;
-    if (size && !(await showDialog(`清空全部屏蔽名单（${size} 项）？`))) return;
+    if (size && !(await showConfirmDialog({
+      title: '清空屏蔽名单？',
+      message: '清空后，名单中的动漫将重新显示。此操作无法撤销。',
+      target: `全部 ${size} 项`,
+      confirmLabel: '确认清空',
+    }))) return;
     blocklist.clearAll();
   }
 
@@ -780,36 +935,62 @@
     return [...merged];
   }
 
-  function setEnabled(next) {
+  // 浮动状态钮：只有开/关两态，红底=启用、深灰=停用；与面板无耦合
+  function syncPower() {
+    if (!powerBtn) return;
+    const copy = POWER_COPY[enabled ? 'on' : 'off'];
+    powerBtn.setAttribute('aria-checked', String(enabled));
+    powerBtn.textContent = copy.text;
+    powerBtn.setAttribute('data-tip', copy.tip);
+  }
+
+  function setEnabled(next, { announce = false } = {}) {
     enabled = next;
+    let saved = true;
     try {
       GM_setValue(ENABLED_KEY, enabled);
     } catch {
+      saved = false;
       // 开关本次仍生效，只是关掉页面后不保留
       showToast('设置保存失败，本次仅当前页面生效');
     }
-    if (panelBox) {
-      panelBox.status.textContent = enabled ? '屏蔽已启用' : '屏蔽已停用';
-      panelBox.toggleBtn.setAttribute('aria-checked', String(enabled));
-    }
     if (enabled) ensureBlockButtons();
     else removeBlockButtons();
+    syncPower();
+    if (panelBox) renderPanelList();
     scanCards();
+    if (announce && saved) showToast(POWER_COPY[enabled ? 'on' : 'off'].toast);
   }
 
-  // update 页右缘入口圆钮（header 下方、与站点回顶按钮同列），点击切换管理面板
-  function ensureEntry() {
-    if (entryBtn) return;
-    entryBtn = document.createElement('button');
-    entryBtn.className = ENTRY_CLASS;
-    entryBtn.type = 'button';
-    entryBtn.textContent = '屏';
-    entryBtn.title = '屏蔽管理';
-    entryBtn.addEventListener('click', () => {
-      if (overlayStack.includes(panelEntry)) closePanel();
-      else openPanel();
-    });
-    document.body.appendChild(entryBtn);
+  // 右缘两个独立圆钮：入口「屏」+ 状态「开/关」；40px，桌面间距 10，移动端贴右下
+  function ensurePower() {
+    if (powerBtn) return;
+    powerBtn = document.createElement('button');
+    powerBtn.className = POWER_CLASS;
+    powerBtn.type = 'button';
+    powerBtn.setAttribute('role', 'switch');
+    powerBtn.setAttribute('aria-label', '屏蔽');
+    powerBtn.addEventListener('click', () => setEnabled(!enabled, { announce: true }));
+    document.body.appendChild(powerBtn);
+    syncPower();
+  }
+
+  // 入口在前、状态钮在后：DOM 顺序与视觉「屏」在上一致，Tab 不会先跳到下面的开关
+  function ensureFloatingButtons() {
+    if (!entryBtn) {
+      entryBtn = document.createElement('button');
+      entryBtn.className = ENTRY_CLASS;
+      entryBtn.type = 'button';
+      entryBtn.textContent = '屏';
+      entryBtn.setAttribute('aria-label', '打开屏蔽名单');
+      entryBtn.setAttribute('data-tip', '屏蔽名单');
+      entryBtn.addEventListener('click', () => {
+        if (overlayStack.includes(panelEntry)) closePanel();
+        else openPanel();
+      });
+      document.body.appendChild(entryBtn);
+    }
+    ensurePower();
   }
 
   function mkBtn(label, onClick) {
@@ -858,20 +1039,6 @@
     header.appendChild(closeBtn);
     root.appendChild(header);
 
-    const toggleRow = document.createElement('div');
-    toggleRow.className = `${PANEL_CLASS}-enable`;
-    const status = document.createElement('strong');
-    status.className = `${PANEL_CLASS}-status`;
-    status.textContent = enabled ? '屏蔽已启用' : '屏蔽已停用';
-    toggleRow.appendChild(status);
-    const toggleBtn = mkBtn('', () => setEnabled(!enabled));
-    toggleBtn.className = `${PANEL_CLASS}-toggle`;
-    toggleBtn.setAttribute('role', 'switch');
-    toggleBtn.setAttribute('aria-label', '启用屏蔽');
-    toggleBtn.setAttribute('aria-checked', String(enabled));
-    toggleRow.appendChild(toggleBtn);
-    root.appendChild(toggleRow);
-
     const list = document.createElement('ul');
     list.className = `${PANEL_CLASS}-list`;
     root.appendChild(list);
@@ -908,7 +1075,7 @@
     root.appendChild(fileInput);
 
     document.body.appendChild(root);
-    return { root, list, toggleBtn, status, count, fileInput };
+    return { root, list, count, fileInput };
   }
 
   function renderPanelList() {
@@ -916,10 +1083,18 @@
     const names = blocklist.items().reverse();
     panelBox.count.textContent = `${names.length} 项`;
     if (!names.length) {
-      const empty = document.createElement('p');
+      const item = document.createElement('li');
+      item.style.display = 'block';
+      const empty = document.createElement('div');
       empty.className = `${PANEL_CLASS}-empty`;
-      empty.textContent = '暂无屏蔽的动漫';
-      panelBox.list.appendChild(empty);
+      const emptyTitle = document.createElement('strong');
+      emptyTitle.textContent = '暂无屏蔽的动漫';
+      empty.appendChild(emptyTitle);
+      const emptyDesc = document.createElement('span');
+      emptyDesc.textContent = EMPTY_COPY[enabled ? 'on' : 'off'];
+      empty.appendChild(emptyDesc);
+      item.appendChild(empty);
+      panelBox.list.appendChild(item);
       return;
     }
     for (const name of names) {
@@ -1214,13 +1389,13 @@
     injectStyle(UPDATE_CSS + OVERLAY_CSS);
     enabled = GM_getValue(ENABLED_KEY, true);
     blocklist.load();
-    ensureEntry();
+    ensureFloatingButtons();
     // Esc 关闭最上层浮层：确认弹窗优先于面板
     document.addEventListener('keydown', handleEscape);
     document.addEventListener('click', (e) => {
       if (overlayStack[overlayStack.length - 1] !== panelEntry) return;
       if (e.target.closest(`.${PANEL_CLASS}`) || e.target.closest(`.${ENTRY_CLASS}`)
-        || e.target.closest(`.${DIALOG_CLASS}`)) return;
+        || e.target.closest(`.${POWER_CLASS}`) || e.target.closest(`.${DIALOG_CLASS}`)) return;
       closePanel();
     });
     new MutationObserver(() => {
@@ -1642,7 +1817,7 @@
       clearBlocked,
       mergeImported,
       setEnabled,
-      ensureEntry,
+      ensureFloatingButtons,
       openPanel,
       annotateWeekdays,
     };

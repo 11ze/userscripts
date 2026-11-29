@@ -29,7 +29,9 @@
     .preview-tools { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
     .preview-tools button,.preview-tools select { font-size:12px; padding:6px 10px; }
     select { background:#30333d; color:var(--text); border:1px solid var(--line); border-radius:6px; }
-    .entry { position:fixed; top:158px; right:25px; width:40px; height:40px; border:0; border-radius:50%; padding:0; background:var(--accent); color:white; box-shadow:0 4px 16px #0003; }
+    .entry-stack { position:fixed; top:158px; right:25px; z-index:1; display:flex; flex-direction:column; align-items:center; gap:10px; }
+    .entry,.power { position:relative; display:flex; align-items:center; justify-content:center; width:40px; height:40px; padding:0; border:0; border-radius:50%; font-size:15px; font-weight:500; letter-spacing:.5px; line-height:1; box-shadow:0 4px 16px #0003, inset 0 1px 0 rgba(255,255,255,.18), inset 0 0 0 1px rgba(255,255,255,.12); transition:background-color .15s ease, color .15s ease, box-shadow .15s ease; }
+    .entry { background:var(--accent); color:#fff; }
     .entry:hover { background:var(--accent-hover); }
     dialog { color:var(--text); background:var(--surface); border:1px solid rgba(255,255,255,.16); border-radius:14px; padding:0; box-shadow:0 24px 80px #0007; width:440px; max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px); overflow:auto; }
     #panel { position:fixed; inset:auto; top:50%; left:50%; margin:0; transform:translate(-50%,-50%); z-index:2; overscroll-behavior:contain; }
@@ -38,12 +40,12 @@
     .eyebrow { color:var(--muted); font-size:11px; letter-spacing:1.4px; margin:0 0 5px; }
     h2 { margin:0; font-size:20px; font-weight:600; letter-spacing:.2px; }
     .count { font-size:12px; color:var(--muted); font-weight:400; vertical-align:middle; margin-left:9px; }
-    .enable-row { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; margin:0 24px 16px; border:1px solid var(--line); border-radius:9px; background:var(--quiet); gap:16px; }
-    .switch { width:38px; height:22px; border:0; border-radius:20px; padding:3px; background:var(--accent); flex-shrink:0; }
-    .switch::after { content:""; display:block; width:16px; height:16px; border-radius:50%; background:#fff; transform:translateX(16px); transition:transform .15s; }
-    .switch[aria-checked="false"] { background:#626775; }
-    .switch[aria-checked="false"]::after { transform:translateX(0); }
-    .switch:hover { background:var(--accent-hover); }
+    .power { background:#262a34; color:#b6bbc7; }
+    .entry::after,.power::after { content:attr(data-tip); position:absolute; top:50%; right:calc(100% + 9px); z-index:3; padding:6px 9px; border:1px solid rgba(255,255,255,.16); border-radius:7px; background:#15171e; color:#eef0f4; font-size:11px; font-weight:400; letter-spacing:0; line-height:1.2; white-space:nowrap; box-shadow:0 8px 22px #0007; opacity:0; pointer-events:none; transform:translateY(-50%) translateX(4px); transition:opacity .15s ease, transform .15s ease; }
+    .entry:hover::after,.entry:focus-visible::after,.power:hover::after,.power:focus-visible::after { opacity:1; transform:translateY(-50%) translateX(0); }
+    .power:hover { background:#30343f; color:#eef0f4; }
+    .power[aria-checked="true"] { background:var(--accent); color:#fff; }
+    .power[aria-checked="true"]:hover { background:var(--accent-hover); }
     .list { list-style:none; margin:0; padding:0 24px; max-height:37vh; overflow-y:auto; overscroll-behavior:contain; }
     .list li { display:flex; justify-content:space-between; align-items:center; gap:20px; padding:15px 0; border-bottom:1px solid var(--line); }
     .list li:last-child { border:0; }
@@ -68,7 +70,8 @@
     .error { min-height:25px; color:#ffabb3; font-size:12px; margin-bottom:12px; }
     .toast { position:fixed; bottom:36px; left:50%; transform:translateX(-50%); z-index:10; padding:11px 20px; border:1px solid var(--line); border-radius:9px; background:var(--surface); box-shadow:0 8px 24px #0004; max-width:calc(100vw - 32px); width:max-content; }
     .toast::before { content:"✓"; margin-right:9px; color:#c6d4cc; }
-    @media(max-width:650px) { .preview-bar { padding:12px 16px; } .preview-bar small { display:block; margin:4px 0 0; } .entry { right:16px; top:auto; bottom:24px; } .modal-head { padding:20px 20px 16px; } .enable-row { margin-left:20px; margin-right:20px; } .list { padding:0 20px; } .footer { padding:16px 20px; } .dialog-body { padding:0 20px 20px; } }
+    @media(max-width:650px) { .preview-bar { padding:12px 16px; } .preview-bar small { display:block; margin:4px 0 0; } .entry-stack { right:16px; top:auto; bottom:24px; } .modal-head { padding:20px 20px 16px; } .list { padding:0 20px; } .footer { padding:16px 20px; } .dialog-body { padding:0 20px 20px; } }
+    @media(hover:none) { .entry::after,.power::after { display:none; } }
     @media(prefers-reduced-motion:reduce) { * { transition:none !important; } }
   </style>
 </head>
@@ -83,11 +86,13 @@
       <button id="preview-panel">屏蔽名单</button><button id="preview-rating">评分弹窗</button>
     </div>
   </aside>
-  <iframe id="site-reference" title="AGE 实际更新页参考" src="site-reference.html" style="display:block;border:0;width:100%;height:calc(100vh - 58px)"></iframe>
-  <button class="entry" id="entry" title="屏蔽管理" aria-label="打开屏蔽管理">屏</button>
+  <iframe id="site-reference" title="AGE 实际更新页参考" src="site-reference.html?v=4" style="display:block;border:0;width:100%;height:calc(100vh - 58px)"></iframe>
+  <div class="entry-stack">
+    <button class="entry" id="entry" aria-label="打开屏蔽名单" data-tip="屏蔽名单">屏</button>
+    <button class="power" id="toggle" role="switch" aria-checked="true" aria-label="屏蔽" data-tip="屏蔽已启用，点击停用"><span class="power-state" id="toggle-state">开</span></button>
+  </div>
   <dialog id="panel" aria-labelledby="panel-title" data-screen-label="屏蔽管理">
     <div class="modal-head"><div><h2 id="panel-title">屏蔽名单 <span class="count" id="count"></span></h2></div><button class="icon" data-close aria-label="关闭屏蔽名单">×</button></div>
-    <div class="enable-row"><div><strong id="enabled-title">屏蔽已启用</strong></div><button class="switch" id="toggle" role="switch" aria-checked="true" aria-label="启用屏蔽"></button></div>
     <ul class="list" id="list"></ul>
     <div class="footer"><div class="footer-group"><button id="import">导入</button><button id="export">导出</button></div><button class="danger" id="clear">清空名单</button></div>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -105,7 +110,7 @@
   <script>
     'use strict';
     const $ = (id) => document.getElementById(id);
-    let blocked = ['关于我转生变成史莱姆这档事', '蓝色监狱', '航海王', '示例：名称较长的动漫条目会自动换行，不挤压操作按钮'];
+    let blocked = ['关于我转生变成史莱姆这档事', '冰之城墙 第2季', '冰剑的魔术师将要统一世界 第二季', '示例：名称较长的动漫条目会自动换行，不挤压操作按钮'];
     let enabled = true;
     let toastTimer;
     let pendingAction = null;
@@ -113,16 +118,18 @@
     function showConfirm(title, desc, target, action, label) {
       $('confirm-title').textContent = title; $('confirm-desc').textContent = desc; $('confirm-target').textContent = target; $('confirm-yes').textContent = label; pendingAction = action; $('confirm').showModal();
     }
+    function removeBlocked(name) { blocked = blocked.filter((value) => value !== name); render(); notify('已移出屏蔽名单'); }
     function render() {
       $('count').textContent = `${blocked.length} 项`;
       $('toggle').setAttribute('aria-checked', String(enabled));
-      $('enabled-title').textContent = enabled ? '屏蔽已启用' : '屏蔽已停用';
+      $('toggle').dataset.tip = enabled ? '屏蔽已启用，点击停用' : '屏蔽已停用，点击启用';
+      $('toggle-state').textContent = enabled ? '开' : '关';
       $('list').replaceChildren();
       if (!blocked.length) { const item = document.createElement('li'); item.style.display = 'block'; item.innerHTML = `<div class="empty"><strong>暂无屏蔽的动漫</strong>${enabled ? '在动漫卡片上点击 ×，即可加入名单' : '启用屏蔽后，可在卡片上添加动漫'}</div>`; $('list').appendChild(item); }
       for (const name of blocked) {
         const li = document.createElement('li'); const text = document.createElement('span'); text.textContent = name;
         const button = document.createElement('button'); button.textContent = '移出名单'; button.setAttribute('aria-label', `将${name}移出名单`);
-        button.addEventListener('click', () => showConfirm('移出屏蔽名单？', '启用屏蔽时，这部动漫将重新显示在更新页。', name, () => { blocked = blocked.filter((value) => value !== name); render(); notify('已移出屏蔽名单'); }, '移出名单'));
+        button.addEventListener('click', () => showConfirm('移出屏蔽名单？', '移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示在更新页。', name, () => removeBlocked(name), '移出名单'));
         li.append(text, button); $('list').appendChild(li);
       }
       const frame = $('site-reference'); if (frame.contentWindow) frame.contentWindow.postMessage({type:'agedm-state',enabled,blocked},location.origin);
@@ -140,7 +147,7 @@
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && $('panel').open && !document.querySelector('dialog:modal')) $('panel').close(); });
     $('entry').addEventListener('click', () => { if ($('panel').open) $('panel').close(); else $('panel').show(); });
     $('preview-panel').addEventListener('click', () => $('panel').show());
-    $('toggle').addEventListener('click', () => { enabled = !enabled; render(); });
+    $('toggle').addEventListener('click', () => { enabled = !enabled; render(); notify(enabled ? '屏蔽已启用' : '屏蔽已停用'); });
     $('clear').addEventListener('click', () => { if (!blocked.length) return; showConfirm('清空屏蔽名单？', '清空后，名单中的动漫将重新显示。此操作无法撤销。', `全部 ${blocked.length} 项`, () => { blocked = []; render(); notify('已清空屏蔽名单'); }, '确认清空'); });
     $('import').addEventListener('click', () => $('file').click());
     $('file').addEventListener('change', async () => {
@@ -155,7 +162,12 @@
     document.querySelectorAll('[data-rating]').forEach((button) => button.addEventListener('click', () => { $('rating').close(); notify(button.dataset.rating); }));
     $('rating-manual').addEventListener('submit', (event) => { event.preventDefault(); const raw = $('score-input').value; const score = Number(raw); if (!raw || !Number.isFinite(score) || score < 0 || score > 10 || Math.abs(score * 10 - Math.round(score * 10)) > 1e-8) { $('score-error').textContent = '请输入 0–10 的数字，最多一位小数'; $('score-input').setAttribute('aria-invalid', 'true'); return; } $('score-input').removeAttribute('aria-invalid'); $('rating').close(); notify(`已记录评分 ${score.toFixed(1)}（示例）`); });
     $('surface').addEventListener('change', () => document.documentElement.style.setProperty('--surface', $('surface').value));
-    addEventListener('message', event => { if(event.origin !== location.origin || event.source !== $('site-reference').contentWindow) return; if(event.data.type === 'agedm-ready') render(); if(event.data.type === 'agedm-block' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('屏蔽这部动漫？','加入名单后，这部动漫将从更新页隐藏。',name,()=>{blocked=[name,...blocked.filter(value=>value!==name)];render();notify('已加入屏蔽名单');},'确认屏蔽'); } });
+    addEventListener('message', event => {
+      if(event.origin !== location.origin || event.source !== $('site-reference').contentWindow) return;
+      if(event.data.type === 'agedm-ready') render();
+      if(event.data.type === 'agedm-block' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('屏蔽这部动漫？','加入名单后，这部动漫将从更新页隐藏。',name,()=>{blocked=[name,...blocked.filter(value=>value!==name)];render();notify('已加入屏蔽名单');},'确认屏蔽'); }
+      if(event.data.type === 'agedm-unblock' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('移出屏蔽名单？','移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示在更新页。',name,()=>removeBlocked(name),'移出名单'); }
+    });
     render();
   </script>
 </body>

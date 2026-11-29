@@ -387,6 +387,16 @@ function loadHooks(options = {}) {
   return loadScript(options).sandbox.__AGEDM_TEST__.hooks;
 }
 
+/** 关闭屏蔽、名单里只有 name 的初始存储 */
+function disabledStore(name = '动漫A') {
+  return { agedmEnabled: false, agedmBlockedNames: { list: [name], at: 1 } };
+}
+
+/** 卡片上的按钮会 preventDefault/stopPropagation，用同一套事件桩点它 */
+function clickCardBtn(btn) {
+  btn.handlers.click({ preventDefault() {}, stopPropagation() {} });
+}
+
 /** 深度优先收集后代里的 button 元素 */
 function collectButtons(root, out = []) {
   for (const child of root.children) {
@@ -419,8 +429,12 @@ function nodeText(root) {
 }
 
 /** 点弹窗「确认」并等操作 promise 走完 */
-async function approveDialog(sandbox, p) {
-  findBtn(sandbox.document.body, '确认').handlers.click();
+async function approveDialog(sandbox, p, label = '确认') {
+  const btn = findBtn(sandbox.document.body, label)
+    || findBtn(sandbox.document.body, '确认屏蔽')
+    || findBtn(sandbox.document.body, '确认清空');
+  assert.ok(btn, `找不到确认按钮：${label}`);
+  btn.handlers.click();
   await p;
 }
 
@@ -456,7 +470,14 @@ test('门控：agedm 的 update 页才激活（观察 DOM、暴露钩子、注�
   const entry = sandbox.document.body.querySelector('.agedm-11ze-entry');
   assert.ok(entry, '右缘应有入口按钮');
   assert.equal(entry.textContent, '屏');
-  assert.equal(entry.title, '屏蔽管理');
+  assert.equal(entry.getAttribute('aria-label'), '打开屏蔽名单');
+  assert.equal(entry.getAttribute('data-tip'), '屏蔽名单');
+  const power = sandbox.document.body.querySelector('.agedm-11ze-power');
+  assert.ok(power, '右缘应有开/关状态钮');
+  assert.equal(power.textContent, '开');
+  assert.equal(power.getAttribute('role'), 'switch');
+  assert.equal(power.getAttribute('aria-checked'), 'true');
+  assert.equal(power.getAttribute('data-tip'), '屏蔽已启用，点击停用');
 });
 
 test('update 页：页面突变 → observer 回调重扫，新增屏蔽卡片被隐藏', () => {
@@ -1089,6 +1110,15 @@ test('scanCards：命中名单 → col display:none；未命中不动', async ()
   assert.equal(other.col.style.display, undefined);
 });
 
+test('默认开启：没有开关存储时，名单卡片默认隐藏', () => {
+  const matched = makeCard('动漫A');
+  loadScript({
+    cards: [matched],
+    initialStore: { agedmBlockedNames: { list: ['动漫A'], at: 1 } },
+  });
+  assert.equal(matched.col.style.display, 'none');
+});
+
 test('scanCards：无标题卡片跳过不报错', () => {
   const card = makeEl(['video_item']);
   const titleBox = makeEl(['video_item-title']);
@@ -1118,7 +1148,7 @@ test('解除屏蔽：移出名单后重扫恢复显示', async () => {
   await approveDialog(sandbox, hooks.addToBlocked('动漫A'));
   assert.equal(matched.col.style.display, 'none');
 
-  await approveDialog(sandbox, hooks.removeFromBlocked('动漫A'));
+  await approveDialog(sandbox, hooks.removeFromBlocked('动漫A'), '移出名单');
   assert.equal(matched.col.style.display, '');
   assert.equal(matched.col.hasAttribute('data-11ze-hidden'), false);
   assert.deepEqual([...gmStore.get('agedmBlockedNames').list], []);
@@ -1167,9 +1197,38 @@ test('功能开关：关闭后名单保留，重新开启恢复隐藏', async ()
 
 test('入口按钮：幂等，重复调用不重复注入', () => {
   const { sandbox } = loadScript();
-  sandbox.__AGEDM_TEST__.hooks.ensureEntry();
+  sandbox.__AGEDM_TEST__.hooks.ensureFloatingButtons();
   const entries = sandbox.document.body.children.filter((c) => c.classes.includes('agedm-11ze-entry'));
+  const powers = sandbox.document.body.children.filter((c) => c.classes.includes('agedm-11ze-power'));
   assert.equal(entries.length, 1);
+  assert.equal(powers.length, 1);
+  const floating = sandbox.document.body.children.filter((c) => c.classes.includes('agedm-11ze-entry') || c.classes.includes('agedm-11ze-power'));
+  assert.deepEqual(floating.map((c) => (c.classes.includes('agedm-11ze-entry') ? 'entry' : 'power')), ['entry', 'power']);
+});
+
+test('浮动按钮：入口 40/158、状态钮 40/208，移动端贴右下', () => {
+  const css = loadHooks().UPDATE_CSS;
+  const shared = css.match(/\.agedm-11ze-entry, \.agedm-11ze-power \{([^}]*)\}/)?.[1] ?? '';
+  const entry = css.match(/\.agedm-11ze-entry \{([^}]*)\}/)?.[1] ?? '';
+  const power = css.match(/\n\s*\.agedm-11ze-power \{([^}]*)\}/)?.[1] ?? '';
+  assert.match(shared, /width: 40px/);
+  assert.match(shared, /height: 40px/);
+  assert.match(shared, /right: 25px/);
+  assert.match(shared, /font-size: 15px/);
+  assert.match(shared, /font-weight: 500/);
+  assert.match(shared, /letter-spacing: 0\.5px/);
+  assert.match(shared, /line-height: 1/);
+  assert.match(shared, /display: flex/);
+  assert.match(shared, /align-items: center/);
+  assert.match(shared, /justify-content: center/);
+  assert.match(shared, /box-shadow: 0 4px 16px #0003, inset 0 1px 0 rgba\(255, 255, 255, 0\.18\), inset 0 0 0 1px rgba\(255, 255, 255, 0\.12\)/);
+  assert.match(entry, /top: 158px/);
+  assert.doesNotMatch(entry, /font-size/);
+  assert.match(power, /top: 208px/);
+  assert.doesNotMatch(power, /font-size/);
+  assert.match(css, /@media \(max-width: 650px\)/);
+  assert.match(css, /\.agedm-11ze-entry \{ top: auto; bottom: 74px; right: 16px; \}/);
+  assert.match(css, /\.agedm-11ze-power \{ top: auto; bottom: 24px; right: 16px; \}/);
 });
 
 test('面板列表：倒序列出名单，移出后刷新数量与列表', async () => {
@@ -1188,7 +1247,7 @@ test('面板列表：倒序列出名单，移出后刷新数量与列表', async
   const delBtn = collectButtons(items[0]).find((b) => b.textContent === '移出名单');
   delBtn.handlers.click();
   await flush();
-  findBtn(sandbox.document.body, '确认').handlers.click();
+  findBtn(sandbox.document.body.querySelector('.agedm-11ze-dialog'), '移出名单').handlers.click();
   await flush();
 
   assert.deepEqual([...json(gmStore.get('agedmBlockedNames')).list], ['动漫A'], '存储同步移出');
@@ -1266,22 +1325,53 @@ test('面板：确认弹窗内点击与取消冒泡不关闭底下面板', async
   assert.equal(panel.style.display, 'none');
 });
 
-test('面板：开关切换状态，保留名单并同步可访问状态', () => {
+test('空名单：提示文案随开关状态变化', () => {
+  const { sandbox } = loadScript();
+  const hooks = sandbox.__AGEDM_TEST__.hooks;
+  hooks.openPanel();
+  let empty = sandbox.document.body.querySelector('.agedm-11ze-panel-empty');
+  assert.ok(nodeText(empty).includes('暂无屏蔽的动漫'));
+  assert.equal(empty.parent.tagName.toLowerCase(), 'li');
+  assert.ok(nodeText(empty).includes('在动漫卡片上点击 ×，即可加入名单'));
+  hooks.setEnabled(false);
+  empty = sandbox.document.body.querySelector('.agedm-11ze-panel-empty');
+  assert.ok(nodeText(empty).includes('启用屏蔽后，可在卡片上添加动漫'));
+  hooks.setEnabled(true);
+  empty = sandbox.document.body.querySelector('.agedm-11ze-panel-empty');
+  assert.ok(nodeText(empty).includes('在动漫卡片上点击 ×，即可加入名单'));
+});
+
+test('浮动开关：面板外切换状态，面板不关闭，保留名单', () => {
   const { sandbox, gmStore } = loadScript({ initialStore: { agedmBlockedNames: ['动漫A'] } });
   sandbox.__AGEDM_TEST__.hooks.openPanel();
   const panel = sandbox.document.body.querySelector('.agedm-11ze-panel');
-  const toggle = panel.querySelector('.agedm-11ze-panel-toggle');
-  assert.ok(toggle);
-  assert.equal(toggle.getAttribute('role'), 'switch');
-  assert.equal(toggle.getAttribute('aria-checked'), 'true');
-  toggle.handlers.click();
+  assert.equal(panel.querySelector('.agedm-11ze-panel-toggle'), null, '面板里不应再有开关');
+  assert.equal(panel.querySelector('.agedm-11ze-panel-status'), null, '面板里不应再有启用状态文案');
+  const power = sandbox.document.body.querySelector('.agedm-11ze-power');
+  assert.ok(power);
+  power.handlers.click();
   assert.equal(gmStore.get('agedmEnabled'), false);
-  assert.equal(toggle.getAttribute('aria-checked'), 'false');
-  assert.equal(panel.querySelector('.agedm-11ze-panel-status').textContent, '屏蔽已停用');
-  toggle.handlers.click();
+  assert.equal(power.textContent, '关');
+  assert.equal(power.getAttribute('aria-checked'), 'false');
+  assert.equal(power.getAttribute('data-tip'), '屏蔽已停用，点击启用');
+  assert.equal(panel.style.display, 'flex', '点浮动开关不应关闭面板');
+  assert.equal(nodeText(sandbox.document.body.querySelector('.agedm-11ze-toast')), '屏蔽已停用');
+  power.handlers.click();
   assert.equal(gmStore.get('agedmEnabled'), true);
-  assert.equal(toggle.getAttribute('aria-checked'), 'true');
+  assert.equal(power.textContent, '开');
+  assert.equal(power.getAttribute('aria-checked'), 'true');
   assert.deepEqual([...gmStore.get('agedmBlockedNames').list], ['动漫A']);
+});
+
+test('浮动开关：document 冒泡点击被排除，不关闭面板', () => {
+  const { sandbox } = loadScript();
+  sandbox.__AGEDM_TEST__.hooks.openPanel();
+  const panel = sandbox.document.body.querySelector('.agedm-11ze-panel');
+  const power = sandbox.document.body.querySelector('.agedm-11ze-power');
+  sandbox.document.handlers.click({ target: power });
+  assert.equal(panel.style.display, 'flex');
+  sandbox.document.handlers.click({ target: sandbox.document.body });
+  assert.equal(panel.style.display, 'none');
 });
 
 test('屏蔽按钮：载入时注入 × 按钮，点击即屏蔽对应卡片', async () => {
@@ -1290,8 +1380,8 @@ test('屏蔽按钮：载入时注入 × 按钮，点击即屏蔽对应卡片', a
   const btn = target.card.querySelector('.agedm-11ze-block-btn');
   assert.ok(btn, '卡片图片区右上角应有 × 按钮');
 
-  btn.handlers.click({ preventDefault() {}, stopPropagation() {} });
-  findBtn(sandbox.document.body, '确认').handlers.click();
+  clickCardBtn(btn);
+  findBtn(sandbox.document.body, '确认屏蔽').handlers.click();
   await new Promise((resolve) => setTimeout(resolve));
   assert.deepEqual([...gmStore.get('agedmBlockedNames').list], ['动漫A']);
   assert.equal(target.col.style.display, 'none');
@@ -1315,6 +1405,103 @@ test('屏蔽按钮：ensureBlockButtons 幂等，重复调用不重复注入', (
     c.classes.includes('agedm-11ze-block-btn'),
   );
   assert.equal(buttons.length, 1);
+});
+
+test('卡片移出：关闭屏蔽后，名单内卡片出现“移出名单”，未屏蔽卡片没有', () => {
+  const blocked = makeCard('动漫A');
+  const other = makeCard('动漫B');
+  loadScript({
+    cards: [blocked, other],
+    initialStore: disabledStore(),
+  });
+
+  const btn = findBtn(blocked.card, '移出名单');
+  assert.ok(btn, '关闭屏蔽时名单内卡片应有移出按钮');
+  assert.equal(btn.getAttribute('aria-label'), '将动漫A移出屏蔽名单');
+  assert.equal(btn.title, '把「动漫A」移出屏蔽名单');
+  assert.equal(findBtn(other.card, '移出名单'), undefined, '未屏蔽卡片不应有按钮');
+  assert.notEqual(blocked.col.style.display, 'none');
+});
+
+test('卡片移出：点击并确认后从名单移除，卡片恢复且按钮消失', async () => {
+  const blocked = makeCard('动漫A');
+  const { sandbox, gmStore } = loadScript({
+    cards: [blocked],
+    initialStore: disabledStore(),
+  });
+  const btn = findBtn(blocked.card, '移出名单');
+  clickCardBtn(btn);
+  findBtn(sandbox.document.body.querySelector('.agedm-11ze-dialog'), '移出名单').handlers.click();
+  await flush();
+
+  assert.deepEqual([...json(gmStore.get('agedmBlockedNames')).list], []);
+  assert.equal(findBtn(blocked.card, '移出名单'), undefined);
+  assert.notEqual(blocked.col.style.display, 'none');
+
+  sandbox.__AGEDM_TEST__.hooks.setEnabled(true);
+  assert.notEqual(blocked.col.style.display, 'none', '已移出的卡片重新开启屏蔽后仍显示');
+});
+
+test('卡片移出：确认框取消时名单与按钮都不变', async () => {
+  const blocked = makeCard('动漫A');
+  const { sandbox, gmStore } = loadScript({
+    cards: [blocked],
+    initialStore: disabledStore(),
+  });
+  const btn = findBtn(blocked.card, '移出名单');
+  clickCardBtn(btn);
+  findBtn(sandbox.document.body, '取消').handlers.click();
+  await flush();
+
+  assert.deepEqual([...json(gmStore.get('agedmBlockedNames')).list], ['动漫A']);
+  assert.ok(findBtn(blocked.card, '移出名单'), '取消后按钮应保留');
+  assert.notEqual(blocked.col.style.display, 'none');
+});
+
+test('卡片移出：开启屏蔽时不出按钮，切到关闭才出现，再开启移除', () => {
+  const blocked = makeCard('动漫A');
+  const { sandbox } = loadScript({
+    cards: [blocked],
+    initialStore: { agedmBlockedNames: { list: ['动漫A'], at: 1 } },
+  });
+  const hooks = sandbox.__AGEDM_TEST__.hooks;
+
+  assert.equal(findBtn(blocked.card, '移出名单'), undefined);
+  assert.equal(blocked.col.style.display, 'none');
+
+  hooks.setEnabled(false);
+  assert.ok(findBtn(blocked.card, '移出名单'));
+
+  hooks.setEnabled(true);
+  assert.equal(findBtn(blocked.card, '移出名单'), undefined);
+  assert.equal(blocked.col.style.display, 'none');
+});
+
+test('卡片移出：关闭屏蔽时新增的名单卡片也补按钮', () => {
+  const { sandbox, observerCallbacks } = loadScript({
+    cards: [],
+    initialStore: disabledStore('动漫C'),
+  });
+  const late = makeCard('动漫C');
+  sandbox.document.body.appendChild(late.col);
+  observerCallbacks[0]();
+  assert.ok(findBtn(late.card, '移出名单'));
+});
+
+test('卡片移出：清空名单后按钮消失', async () => {
+  const blocked = makeCard('动漫A');
+  const { sandbox } = loadScript({
+    cards: [blocked],
+    initialStore: disabledStore(),
+  });
+  assert.ok(findBtn(blocked.card, '移出名单'));
+  const p = sandbox.__AGEDM_TEST__.hooks.clearBlocked();
+  const dialog = sandbox.document.body.querySelector('.agedm-11ze-dialog');
+  assert.ok(nodeText(dialog).includes('清空屏蔽名单？'));
+  assert.ok(nodeText(dialog).includes('此操作无法撤销'));
+  assert.ok(nodeText(dialog).includes('全部 1 项'));
+  await approveDialog(sandbox, p);
+  assert.equal(findBtn(blocked.card, '移出名单'), undefined);
 });
 
 test('功能开关：关闭时移除屏蔽按钮，重开时恢复', () => {
@@ -1422,7 +1609,9 @@ test('屏蔽确认：弹窗文案含动漫名，确认后入库并隐藏', async
   const p = sandbox.__AGEDM_TEST__.hooks.addToBlocked('动漫A');
   const dialog = sandbox.document.body.querySelector('.agedm-11ze-dialog');
   assert.ok(dialog, '应有确认弹窗');
-  assert.ok(nodeText(dialog).includes('屏蔽「动漫A」？'), '弹窗文案应含动漫名');
+  assert.ok(nodeText(dialog).includes('屏蔽这部动漫？'), '弹窗标题应说明动作');
+  assert.ok(nodeText(dialog).includes('加入名单后，这部动漫将从更新页隐藏。'), '弹窗应说明后果');
+  assert.equal(nodeText(dialog).includes('动漫A'), true, '弹窗应显示目标名');
 
   await approveDialog(sandbox, p);
   assert.deepEqual([...gmStore.get('agedmBlockedNames').list], ['动漫A']);
@@ -1482,13 +1671,18 @@ test('确认弹窗：Esc 先关弹窗再关面板，层层退出', async () => {
 test('移除确认：弹窗文案含动漫名，取消时名单不变、确认时移出', async () => {
   const cancelled = loadScript({ initialStore: { agedmBlockedNames: ['动漫A'] } });
   const p1 = cancelled.sandbox.__AGEDM_TEST__.hooks.removeFromBlocked('动漫A');
-  assert.ok(nodeText(cancelled.sandbox.document.body.querySelector('.agedm-11ze-dialog')).includes('动漫A'));
+  const dialog = cancelled.sandbox.document.body.querySelector('.agedm-11ze-dialog');
+  assert.ok(nodeText(dialog).includes('动漫A'));
+  assert.ok(nodeText(dialog).includes('移出屏蔽名单？'));
+  assert.ok(nodeText(dialog).includes('启用屏蔽时会重新显示在更新页'));
+  assert.equal(dialog.querySelector('.agedm-11ze-dialog-target').textContent, '动漫A');
+  assert.ok(findBtn(dialog, '移出名单'), '确认动作直接写「移出名单」');
   findBtn(cancelled.sandbox.document.body, '取消').handlers.click();
   await p1;
   assert.deepEqual([...cancelled.gmStore.get('agedmBlockedNames').list], ['动漫A']);
 
   const approved = loadScript({ initialStore: { agedmBlockedNames: ['动漫A'] } });
-  await approveDialog(approved.sandbox, approved.sandbox.__AGEDM_TEST__.hooks.removeFromBlocked('动漫A'));
+  await approveDialog(approved.sandbox, approved.sandbox.__AGEDM_TEST__.hooks.removeFromBlocked('动漫A'), '移出名单');
   assert.deepEqual([...approved.gmStore.get('agedmBlockedNames').list], []);
 });
 
@@ -1917,16 +2111,31 @@ test('合并：B 站与豆瓣条目页仍提供搜索，且不创建 AGE 数据'
     return loadScriptSandbox().__ANIME_SEARCH_TEST__.hooks;
   }
 
-  test('面板交互件有过渡：按钮 .15s，开关滑块 .18s', () => {
+  test('交互件有过渡：浮动钮与按钮 .15s', () => {
     const hooks = loadScriptHooks();
     const update = hooks.UPDATE_CSS;
     const overlay = hooks.OVERLAY_CSS;
 
-    assert.match(update, /\.agedm-11ze-panel-toggle \{[^}]*transition: background-color 0\.15s ease/);
-    assert.match(update, /\.agedm-11ze-panel-toggle::after \{[^}]*transition: transform 0\.18s ease/);
+    assert.match(update, /\.agedm-11ze-entry, \.agedm-11ze-power \{[^}]*transition: background-color 0\.15s ease, color 0\.15s ease/);
     assert.match(update, /\.agedm-11ze-panel-list button,[^}]*transition: background-color 0\.15s ease/);
-    assert.match(update, /\.agedm-11ze-entry \{[^}]*transition: background-color 0\.15s ease/);
     assert.match(overlay, /\.agedm-11ze-dialog-close \{[^}]*transition: background-color 0\.15s ease/);
+  });
+
+  test('卡片移出：按钮样式常驻左上，不依赖 hover', () => {
+    const css = loadScriptHooks().UPDATE_CSS;
+    const block = css.match(/\.agedm-11ze-remove-btn \{([^}]*)\}/)?.[1] ?? '';
+    assert.match(block, /position: absolute/);
+    assert.match(block, /top: 4px/);
+    assert.match(block, /left: 4px/);
+    assert.match(block, /display: grid/);
+    assert.match(block, /height: 24px/);
+    assert.match(block, /font-size: 12px/);
+    assert.match(block, /font-weight: 600/);
+    assert.match(block, /background: #dc3545/);
+    assert.match(block, /box-shadow: 0 3px 10px #0006/);
+    assert.doesNotMatch(block, /opacity:\s*0/);
+    assert.match(css, /\.agedm-11ze-remove-btn:hover \{[^}]*border-color: #c82333/);
+    assert.match(css, /\.agedm-11ze-remove-btn:focus-visible \{[^}]*outline-offset: 2px/);
   });
 
   test('测试钩子暴露三个函数', () => {
