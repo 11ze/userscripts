@@ -7,8 +7,8 @@
 // @grant       GM_addStyle
 // @license     MIT
 // @author      11ze
-// @version     0.8.30
-// @description 2026-11-28 日志栏拖动把手图标固定黑色，不随按钮模式换色
+// @version     0.8.31
+// @description 2026-12-01 日志按钮可拖到视口任意位置，弹窗随之避让不出屏
 // ==/UserScript==
 
 (function () {
@@ -312,23 +312,50 @@
    * @property {'mini' | 'small' | 'medium'} [size='mini'] - 按钮尺寸
    */
 
+  /** 固定定位参照的布局视口尺寸：clientWidth/Height 不含经典滚动条（innerWidth 含），
+   *  贴右缘元素的 rect.right 等于前者——按 innerWidth 算起点会偏一个滚动条宽 */
+  function getViewportSize() {
+    const { clientWidth, clientHeight } = document.documentElement;
+    return { clientWidth, clientHeight };
+  }
+
   /**
-   * 使容器可通过把手拖拽移动
+   * 把盒子夹进布局视口：顶距 ∈ [0, 视口高 − 高]，右距 ∈ [0, 视口宽 − 宽]（盒子整体留在视口内，可贴边）。
+   * 拖动边界与窗口缩放拉回共用——各写一份时改了一处漏另一处，拖得到的位缩放后就会被挪走
+   * @param {number} top - 盒子顶距（待夹取）
+   * @param {number} right - 盒子右距（待夹取）
+   * @param {number} height - 盒子高
+   * @param {number} width - 盒子宽
+   * @param {{ clientWidth: number, clientHeight: number }} viewport - 布局视口尺寸
+   * @returns {{ top: number, right: number }}
+   */
+  function clampToViewport(top, right, height, width, { clientWidth, clientHeight }) {
+    return {
+      top: Math.min(Math.max(top, 0), clientHeight - height),
+      right: Math.min(Math.max(right, 0), clientWidth - width),
+    };
+  }
+
+  /**
+   * 使容器可通过把手拖拽移动：范围是整个视口，容器整体留在视口内（可贴边）
    * @param {HTMLElement} handle - 拖拽把手元素
    * @param {HTMLElement} container - 被拖拽的容器元素
-   * @param {{ minTop: number, maxRight: number, onMove?: (newTop: number, newRight: number) => void }} options - 拖拽配置（边界由调用方给定）
+   * @param {{ onMove?: () => void }} [options] - 拖拽配置
    */
-  function makeDraggable(handle, container, options = {}) {
-    const { minTop, maxRight, onMove } = options;
-
+  function makeDraggable(handle, container, { onMove } = {}) {
     handle.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       const startX = e.clientX;
       const startY = e.clientY;
-      const startTop = parseInt(container.style.top, 10) || minTop;
-      const startRight = parseInt(container.style.right, 10) || maxRight;
-      const containerHeight = container.offsetHeight;
+      // 起点读实际位置：贴边时内联值为 0，`parseInt(...) || 默认值` 会把它当缺失而跳回默认位
+      const rect = container.getBoundingClientRect();
+      // 视口尺寸按下时读一次：拖动中不读布局，免得每个 mousemove 强制重排
+      const viewport = getViewportSize();
+      const startTop = rect.top;
+      const startRight = viewport.clientWidth - rect.right;
+      const containerHeight = rect.height;
+      const containerWidth = rect.width;
       const originalTransition = container.style.transition;
 
       handle.style.cursor = 'move';
@@ -345,11 +372,10 @@
         moved = true;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
-        const newRight = Math.min(Math.max(startRight - dx, 0), maxRight);
-        const newTop = Math.max(startTop + dy, minTop);
-        container.style.top = newTop + 'px';
-        container.style.right = newRight + 'px';
-        onMove?.(newTop, newRight, containerHeight);
+        const { top, right } = clampToViewport(startTop + dy, startRight - dx, containerHeight, containerWidth, viewport);
+        container.style.top = top + 'px';
+        container.style.right = right + 'px';
+        onMove?.();
       }
 
       function onMouseUp() {
@@ -956,10 +982,28 @@
     }
   }
 
-  /** 弹窗定位：跟随按钮容器右下角（打开时与拖拽跟随时共用） */
-  function positionLogPopup(popup, containerTop, containerHeight, right) {
-    popup.style.top = containerTop + containerHeight + CONFIG.LOG_BAR.popupGap + 'px';
-    popup.style.right = right + 'px';
+  /** 弹窗定位：跟随日志栏，下方放不下就翻到上方，左右不出视口（打开与拖拽跟随时共用） */
+  function positionLogPopup(popup) {
+    const container = document.getElementById('ze-jvs-log-container');
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const { clientWidth, clientHeight } = getViewportSize();
+    const gap = CONFIG.LOG_BAR.popupGap;
+
+    const roomBelow = clientHeight - rect.bottom - gap;
+    const roomAbove = rect.top - gap;
+    // 先清内联上限再量：上次收高会压低 offsetHeight，拿被压过的高度比剩余空间会误判「放得下」
+    popup.style.maxHeight = '';
+    // 下方放得下就向下；放不下挑更宽裕的一侧（平手向下）
+    const below = roomBelow >= popup.offsetHeight || roomBelow >= roomAbove;
+    const room = below ? roomBelow : roomAbove;
+    if (popup.offsetHeight > room) {
+      // 所在一侧放不下：按剩余空间收高，表格在弹窗内滚动
+      popup.style.maxHeight = room + 'px';
+    }
+    popup.style.top = below ? rect.bottom + gap + 'px' : '';
+    popup.style.bottom = below ? '' : clientHeight - rect.top + gap + 'px';
+    popup.style.right = Math.min(Math.max(clientWidth - rect.right, 0), clientWidth - popup.offsetWidth) + 'px';
   }
 
   /**
@@ -980,18 +1024,10 @@
     const popup = document.createElement('div');
     popup.className = 'popup-11ze';
     popup.id = popupId;
-
-    // 弹窗位置以按钮右下角为准
-    const btnContainer = document.getElementById('ze-jvs-log-container');
-    positionLogPopup(
-      popup,
-      parseInt(btnContainer?.style.top, 10) || CONFIG.LOG_BAR.top,
-      btnContainer?.offsetHeight || 0,
-      parseInt(btnContainer?.style.right, 10) || CONFIG.LOG_BAR.right,
-    );
-
     popup.appendChild(createLogTable(logs, appModeMap));
+    // 入 DOM 后才量得到弹窗尺寸，定位必须在挂载之后
     document.body.appendChild(popup);
+    positionLogPopup(popup);
 
     logPopupOutsideClick = function closePopupOnOutsideClick(event) {
       if (!popup.contains(event.target) && !event.target.closest('#ze-jvs-log-container')) {
@@ -1052,17 +1088,17 @@
           display: 'flex',
           alignItems: 'stretch',
           transition: 'transform 0.2s ease',
+          // 在视口外时可用宽度为负，不禁止换行「日志」会折成两行、拉回后恢复不了
+          whiteSpace: 'nowrap',
         });
         container.appendChild(button);
         container.appendChild(handle);
 
         makeDraggable(handle, container, {
-          minTop: CONFIG.LOG_BAR.top,
-          maxRight: CONFIG.LOG_BAR.right,
-          onMove(newTop, newRight, containerHeight) {
+          onMove() {
             const popup = document.getElementById('11ze-jvs-log-popup');
             if (popup) {
-              positionLogPopup(popup, newTop, containerHeight, newRight);
+              positionLogPopup(popup);
             }
           },
         });
@@ -1070,6 +1106,20 @@
         return container;
       },
     });
+  }
+
+  /** 窗口缩放（开合开发者工具、改窗口、调缩放）后把越界的日志栏拉回视口；界内不动，弹窗开着则跟着归位 */
+  function keepLogButtonInView() {
+    const container = document.getElementById('ze-jvs-log-container');
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const viewport = getViewportSize();
+    const currentRight = viewport.clientWidth - rect.right;
+    const { top, right } = clampToViewport(rect.top, currentRight, rect.height, rect.width, viewport);
+    if (top !== rect.top) container.style.top = top + 'px';
+    if (right !== currentRight) container.style.right = right + 'px';
+    const popup = document.getElementById('11ze-jvs-log-popup');
+    if (popup) positionLogPopup(popup);
   }
 
   /**
@@ -2493,8 +2543,10 @@ const JVS_STYLES = `
     box-shadow: 0 12px 40px #263B5026, 0 2px 8px #263B500D !important;
     background-color: #fff !important;
     position: fixed;
-    /* 定位唯一归 JS：positionLogPopup 以 CONFIG.LOG_BAR 兜底 */
+    /* 定位唯一归 JS：positionLogPopup 按日志栏 rect 现算，CSS 不给 top/right */
     z-index: 9999;
+    /* JS 按剩余空间给 max-height：须含边框，content-box 会另加 2px 溢出视口 */
+    box-sizing: border-box;
     max-width: calc(100vw - 32px);
     max-height: min(800px, calc(100vh - 100px));
     overflow: auto;
@@ -2788,6 +2840,7 @@ const JVS_STYLES = `
   `;
 
   GM_addStyle(JVS_STYLES + buildModeColorCss());
+  window.addEventListener('resize', keepLogButtonInView);
 
   // ==================== 调度启动 ====================
   const operations = [

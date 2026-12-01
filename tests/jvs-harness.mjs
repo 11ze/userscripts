@@ -134,6 +134,53 @@ export function makeContainer(className = null) {
   return container;
 }
 
+/** 日志栏拖动与窗口缩放的共用桩：布局视口 1920×1080、日志栏 96×34。
+ *  vm 桩没有布局引擎，日志栏的 rect 与尺寸按内联 top/right 现算，仿浏览器布局 */
+export function makeDragStub() {
+  const moveHandlers = new Set();
+  const resizeHandlers = new Set();
+  const viewport = { clientWidth: 1920, clientHeight: 1080 };
+  return {
+    viewport,
+    /** 展开进 overrides 顶层：window 的 resize 监听，由 resize() 触发 */
+    windowListeners: {
+      addEventListener(type, handler) {
+        if (type === 'resize') resizeHandlers.add(handler);
+      },
+    },
+    /** 展开进 document 覆盖：拖动期间挂在 document 上的 mousemove 监听 */
+    documentListeners: {
+      addEventListener(type, handler) {
+        if (type === 'mousemove') moveHandlers.add(handler);
+      },
+      removeEventListener(type, handler) {
+        if (type === 'mousemove') moveHandlers.delete(handler);
+      },
+    },
+    /** 给日志栏节点设尺寸，rect 按内联 top/right 现算 */
+    layoutLogBar(node) {
+      node.offsetWidth = 96;
+      node.offsetHeight = 34;
+      node.getBoundingClientRect = () => ({
+        top: parseFloat(node.style.top),
+        bottom: parseFloat(node.style.top) + 34,
+        right: viewport.clientWidth - parseFloat(node.style.right),
+        width: 96,
+        height: 34,
+      });
+    },
+    /** 在 (0, 0) 按下把手，再移动到 (clientX, clientY) */
+    dragTo(handle, clientX, clientY) {
+      handle.listeners.mousedown({ clientX: 0, clientY: 0, preventDefault() {}, stopPropagation() {} });
+      for (const handler of [...moveHandlers]) handler({ clientX, clientY, preventDefault() {} });
+    },
+    /** 触发一次 window resize */
+    resize() {
+      for (const handler of [...resizeHandlers]) handler();
+    },
+  };
+}
+
 /**
  * 默认桩环境执行脚本全文，返回 { hooks, sandbox, store }
  * overrides 浅合并进沙箱（后写覆盖），不含 window（强制指向沙箱自身）

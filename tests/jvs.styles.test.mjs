@@ -477,3 +477,10 @@ test('日志定稿：连续表格、整行悬停与紧贴把手的分段按钮',
   assertDeclaration(styles, '#ze-jvs-log-button', 'border-radius: 7px 0 0 7px !important');
   assert.match(styles, /\.drag-handle-11ze\s*\{[^}]*border-left:\s*none !important/);
 });
+
+test('日志弹窗按 border-box 计高：按剩余空间收 max-height 时 1px 边框不外溢', () => {
+  // vm 桩量不出盒模型：真实浏览器里 content-box 的 max-height 只约束内容，
+  // 边框另加 2px，贴边收高的弹窗会溢出视口 2px
+  const styles = loadScriptHooks().getStyles();
+  assertDeclaration(styles, '.popup-11ze', 'box-sizing: border-box');
+});
