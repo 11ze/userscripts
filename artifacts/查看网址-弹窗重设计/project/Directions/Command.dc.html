@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>查看网址 · 命令面板方向</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body {
+    margin: 0;
+    background: #eef1f5;
+    color: #18181b;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; }
+</style>
+</helmet>
+<div style="position: relative; width: 640px; height: 720px; overflow: hidden; background: #eef1f5;">
+
+  <!-- 宿主页面（背景占位） -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: #f4f5f7;">
+    <div style="height: 46px; background: #ffffff; border-bottom: 1px solid #e8eaee; display: flex; align-items: center; gap: 10px; padding: 0 22px;">
+      <div style="width: 18px; height: 18px; border-radius: 6px; background: #d7dbe2;"></div>
+      <div style="width: 92px; height: 8px; border-radius: 4px; background: #dde1e7;"></div>
+      <div style="flex: 1;"></div>
+      <div style="width: 34px; height: 8px; border-radius: 4px; background: #e4e7ec;"></div>
+      <div style="width: 34px; height: 8px; border-radius: 4px; background: #e4e7ec;"></div>
+      <div style="width: 26px; height: 26px; border-radius: 50%; background: #e4e7ec;"></div>
+    </div>
+    <div style="padding: 26px 24px;">
+      <div style="width: 150px; height: 14px; border-radius: 7px; background: #dfe3e9;"></div>
+      <div style="margin-top: 10px; width: 236px; height: 8px; border-radius: 4px; background: #e6e9ee;"></div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 22px;">
+        <div style="height: 86px; border-radius: 10px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+        <div style="height: 86px; border-radius: 10px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+        <div style="height: 86px; border-radius: 10px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+      </div>
+      <div style="margin-top: 16px; height: 210px; border-radius: 12px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+    </div>
+  </div>
+
+  <!-- 背景备选 B：命令面板 -->
+  <section role="dialog" aria-label="网址参数" style="position: absolute; left: 40px; top: 56px; width: 560px; background: #fdfdfe; border: 1px solid rgba(24, 24, 27, 0.08); border-radius: 14px; box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04), 0 14px 36px rgba(24, 24, 27, 0.16); color: #18181b; overflow: hidden;">
+
+    <div style="display: flex; align-items: center; gap: 8px; padding: 11px 12px 8px 14px;">
+      <h2 style="margin: 0; font-size: 12px; font-weight: 650;">网址参数</h2>
+      <span style="font-size: 11px; color: #71717a; overflow-wrap: anywhere;">admin.example.com/dashboard</span>
+      <span style="flex: 1;"></span>
+      <button aria-label="关闭" title="关闭" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #71717a; cursor: pointer;" style-hover="background: #f4f4f5; color: #18181b">
+        <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+
+    <div style="padding: 0 10px 4px;">
+      <div style="position: relative;">
+        <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#71717a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="position: absolute; left: 11px; top: 11px;"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg>
+        <input type="text" placeholder="搜索键名或值" aria-label="搜索参数" style="width: 100%; height: 38px; box-sizing: border-box; padding: 0 12px 0 34px; border: 1px solid rgba(24, 24, 27, 0.08); border-radius: 9px; background: #f4f4f5; color: #18181b; font-size: 12.5px; outline: none;">
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 6px; padding: 6px 14px 3px;">
+      <span style="font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; color: #71717a;">参数</span>
+      <span style="font-size: 10.5px; color: #71717a;">6</span>
+      <span style="flex: 1;"></span>
+      <span style="font-size: 10.5px; color: #71717a;">↑↓ 选择 · ↵ 复制</span>
+    </div>
+
+    <div style="padding: 2px 6px 6px; display: flex; flex-direction: column; gap: 1px;">
+
+      <!-- 选中行 -->
+      <div style="position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 8px; border-radius: 7px; background: #f4f4f5;">
+        <span aria-hidden="true" style="position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: #18181b;"></span>
+        <span style="flex: 0 0 118px; font-size: 12px; font-weight: 600; color: #18181b; overflow-wrap: anywhere;">tab</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #27272a; overflow-wrap: anywhere;">overview</span>
+        <span style="font-size: 10.5px; color: #71717a;">↵</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 8px; border-radius: 7px;" style-hover="background: #f4f4f5">
+        <span style="flex: 0 0 118px; font-size: 12px; font-weight: 600; color: #52525b; overflow-wrap: anywhere;">range</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #27272a; overflow-wrap: anywhere;">7d</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 8px; border-radius: 7px;" style-hover="background: #f4f4f5">
+        <span style="flex: 0 0 118px; font-size: 12px; font-weight: 600; color: #52525b; overflow-wrap: anywhere;">refresh</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #27272a; overflow-wrap: anywhere;">30</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 8px; border-radius: 7px;" style-hover="background: #f4f4f5">
+        <span style="flex: 0 0 118px; font-size: 12px; font-weight: 600; color: #52525b; overflow-wrap: anywhere;">lang</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #27272a; overflow-wrap: anywhere;">zh-CN</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 8px; border-radius: 7px;" style-hover="background: #f4f4f5">
+        <span style="flex: 0 0 118px; font-size: 12px; font-weight: 600; color: #52525b; overflow-wrap: anywhere;">theme</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #27272a; overflow-wrap: anywhere;">system</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 8px; border-radius: 7px;" style-hover="background: #f4f4f5">
+        <span style="flex: 0 0 118px; font-size: 12px; font-weight: 600; color: #52525b; overflow-wrap: anywhere;">region</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #27272a; overflow-wrap: anywhere;">cn</span>
+      </div>
+
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 6px; padding: 8px 12px 10px; border-top: 1px solid rgba(24, 24, 27, 0.07);">
+      <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 1px solid rgba(24, 24, 27, 0.14); border-bottom-width: 2px; border-radius: 4px; background: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: #52525b;">↑</span>
+      <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 1px solid rgba(24, 24, 27, 0.14); border-bottom-width: 2px; border-radius: 4px; background: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: #52525b;">↓</span>
+      <span style="font-size: 10.5px; color: #71717a;">移动</span>
+      <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 1px solid rgba(24, 24, 27, 0.14); border-bottom-width: 2px; border-radius: 4px; background: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: #52525b;">↵</span>
+      <span style="font-size: 10.5px; color: #71717a;">复制</span>
+      <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 1px solid rgba(24, 24, 27, 0.14); border-bottom-width: 2px; border-radius: 4px; background: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: #52525b;">E</span>
+      <span style="font-size: 10.5px; color: #71717a;">编辑</span>
+      <span style="flex: 1;"></span>
+      <span style="display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 1px solid rgba(24, 24, 27, 0.14); border-bottom-width: 2px; border-radius: 4px; background: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: #52525b;">Esc</span>
+      <span style="font-size: 10.5px; color: #71717a;">关闭</span>
+    </div>
+
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":720}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

@@ -262,3 +262,35 @@ test('buildUrl 与 parseUrl 往返：iframe 嵌套路由段列表不丢不变形
     JSON.stringify(segments),
   );
 });
+
+test('splitHostPath：绝对 URL 拆 host/path，协议不展示', () => {
+  const { splitHostPath } = loadScriptHooks();
+  assert.equal(
+    JSON.stringify(splitHostPath('https://admin.example.com/dashboard')),
+    JSON.stringify({ host: 'admin.example.com', path: '/dashboard' }),
+  );
+  assert.equal(
+    JSON.stringify(splitHostPath('http://localhost:3000/path/to')),
+    JSON.stringify({ host: 'localhost:3000', path: '/path/to' }),
+  );
+  assert.equal(
+    JSON.stringify(splitHostPath('//cdn.example.com/lib.js')),
+    JSON.stringify({ host: 'cdn.example.com', path: '/lib.js' }),
+  );
+});
+
+test('splitHostPath：根路径不展示 path，相对路由原样当 host', () => {
+  const { splitHostPath } = loadScriptHooks();
+  assert.equal(
+    JSON.stringify(splitHostPath('https://example.com/')),
+    JSON.stringify({ host: 'example.com', path: '' }),
+  );
+  assert.equal(
+    JSON.stringify(splitHostPath('/myiframe/urlPath')),
+    JSON.stringify({ host: '/myiframe/urlPath', path: '' }),
+  );
+  assert.equal(
+    JSON.stringify(splitHostPath('frag')),
+    JSON.stringify({ host: 'frag', path: '' }),
+  );
+});

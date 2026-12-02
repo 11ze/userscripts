@@ -1,0 +1,109 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-02T14:22:16Z"
+  },
+  "title": "查看网址 · 弹窗重设计",
+  "launch": {
+    "view": "canvas",
+    "page": "states"
+  },
+  "pages": [
+    {
+      "id": "states",
+      "name": "重设计"
+    },
+    {
+      "id": "directions",
+      "name": "备选方向"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 620,
+      "h": 720,
+      "title": "查看态 · 默认",
+      "page": "states",
+      "is_interactive": true
+    },
+    "States/Edit.dc.html": {
+      "x": 700,
+      "y": 0,
+      "w": 620,
+      "h": 720,
+      "title": "就地编辑 · 有未保存修改",
+      "page": "states"
+    },
+    "States/Nested.dc.html": {
+      "x": 1400,
+      "y": 0,
+      "w": 620,
+      "h": 720,
+      "title": "多段路由 · 嵌套",
+      "page": "states"
+    },
+    "States/Empty.dc.html": {
+      "x": 0,
+      "y": 840,
+      "w": 620,
+      "h": 520,
+      "title": "空态 · 无参数",
+      "page": "states"
+    },
+    "States/Dark.dc.html": {
+      "x": 700,
+      "y": 840,
+      "w": 620,
+      "h": 720,
+      "title": "深色模式",
+      "page": "states"
+    },
+    "Directions/Command.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 640,
+      "h": 720,
+      "title": "备选 B · 命令面板",
+      "page": "directions"
+    },
+    "Directions/Drawer.dc.html": {
+      "x": 720,
+      "y": 0,
+      "w": 640,
+      "h": 720,
+      "title": "备选 C · 侧栏抽屉",
+      "page": "directions"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "States/Edit.dc.html",
+    "States/Nested.dc.html",
+    "States/Empty.dc.html",
+    "States/Dark.dc.html",
+    "Directions/Command.dc.html",
+    "Directions/Drawer.dc.html"
+  ],
+  "notes": {
+    "states-title": {
+      "x": 0,
+      "y": -270,
+      "text": "重设计 · 就地审阅",
+      "kind": "title1",
+      "maxW": 2020,
+      "page": "states"
+    },
+    "directions-title": {
+      "x": 0,
+      "y": -270,
+      "text": "备选方向",
+      "kind": "title1",
+      "maxW": 1360,
+      "page": "directions"
+    }
+  },
+  "designSystems": []
+}

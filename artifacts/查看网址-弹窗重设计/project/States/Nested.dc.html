@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>查看网址 · 多段路由</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body {
+    margin: 0;
+    background: #eef1f5;
+    color: #18181b;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+</style>
+</helmet>
+<div style="position: relative; width: 620px; height: 720px; overflow: hidden; background: linear-gradient(180deg, #f0f2f6 0%, #e9ecf1 100%);">
+
+  <!-- 宿主页面（背景占位） -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, #f7f8fa 0%, #eef1f5 100%);">
+    <div style="height: 46px; background: #ffffff; border-bottom: 1px solid #e8eaee; display: flex; align-items: center; gap: 10px; padding: 0 22px;">
+      <div style="width: 18px; height: 18px; border-radius: 6px; background: #d7dbe2;"></div>
+      <div style="width: 92px; height: 8px; border-radius: 4px; background: #dde1e7;"></div>
+      <div style="flex: 1;"></div>
+      <div style="width: 34px; height: 8px; border-radius: 4px; background: #e4e7ec;"></div>
+      <div style="width: 34px; height: 8px; border-radius: 4px; background: #e4e7ec;"></div>
+      <div style="width: 26px; height: 26px; border-radius: 50%; background: #e4e7ec;"></div>
+    </div>
+    <div style="padding: 26px 24px;">
+      <div style="width: 150px; height: 14px; border-radius: 7px; background: #dfe3e9;"></div>
+      <div style="margin-top: 10px; width: 236px; height: 8px; border-radius: 4px; background: #e6e9ee;"></div>
+      <div style="margin-top: 22px; height: 250px; border-radius: 12px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+      <div style="margin-top: 16px; height: 120px; border-radius: 12px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+    </div>
+  </div>
+
+  <!-- 面板：三段 # 路由 -->
+  <section role="dialog" aria-label="网址参数" style="position: absolute; left: 60px; top: 60px; width: 500px; background: linear-gradient(180deg, #ffffff 0%, #fbfbfc 100%); border: 1px solid rgba(9, 9, 11, 0.09); border-radius: 16px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px rgba(9, 9, 11, 0.04), 0 18px 44px -10px rgba(9, 9, 11, 0.22); color: #18181b; overflow: hidden;">
+
+    <header style="padding: 14px 14px 10px;">
+      <div style="display: flex; align-items: center; gap: 9px;">
+        <span aria-hidden="true" style="flex: none; width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(180deg, #f2f3ff 0%, #eaecff 100%); border: 1px solid rgba(79, 70, 229, 0.16); box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(79, 70, 229, 0.08); display: flex; align-items: center; justify-content: center; color: #4f46e5;">
+          <svg focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+        </span>
+        <h2 style="flex: 1; margin: 0; font-size: 13px; font-weight: 650; letter-spacing: 0.01em;">网址参数</h2>
+        <button aria-label="关闭" title="关闭" style="flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #71717a; cursor: pointer;" style-hover="background: #f1f1f4; color: #18181b">
+          <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px;">
+        <button aria-expanded="false" aria-label="展开完整地址" title="展开完整地址" style="flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left;">
+          <span style="display: block; flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.65; color: #52525b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;">https://bi.example.com/app#https://charts.example.com/render?type=line&amp;from=2026-10-01&amp;to=2026-10-31#https://tables.example.com/grid?sort=amount&amp;dir=desc</span>
+          <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; color: #71717a;"><path d="m6 9 6 6 6-6"></path></svg>
+        </button>
+        <button aria-label="复制完整地址" title="复制完整地址" style="flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 6px; background: none; color: #52525b; cursor: pointer;" style-hover="background: #f1f1f4; color: #18181b">
+          <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <div style="padding: 2px 14px 0; display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; color: #71717a;">路由与参数</span>
+      <span style="flex: 1; height: 1px; background: linear-gradient(90deg, rgba(9, 9, 11, 0.1), rgba(9, 9, 11, 0));"></span>
+    </div>
+
+    <div style="padding: 2px 8px 6px;">
+
+      <!-- 段 1（层级 0） -->
+      <div style="padding-left: 10px;">
+        <div style="display: flex; align-items: baseline; gap: 7px; padding: 8px 8px 3px 0;">
+          <span style="flex: none; width: 6px; height: 6px; border-radius: 50%; background: #18181b; align-self: center; box-shadow: 0 0 0 3px #f1f1f4;"></span>
+          <span style="font-size: 12px; font-weight: 650; color: #18181b; overflow-wrap: anywhere;">bi.example.com</span>
+          <span style="font-size: 11.5px; color: #71717a; overflow-wrap: anywhere;">/app</span>
+          <span style="margin-left: auto; flex: none; padding: 2px 7px; border-radius: 999px; background: #ffffff; border: 1px solid rgba(9, 9, 11, 0.07); font-size: 10px; line-height: 1.4; color: #71717a;">无参数</span>
+        </div>
+      </div>
+
+      <!-- 段 2（嵌套 1 级） -->
+      <div style="position: relative; margin-left: 10px; margin-top: 2px; border-left: 2px solid #d8dcf2; border-radius: 10px; background: #f7f7fb; padding: 2px 8px 4px 12px;">
+        <span aria-hidden="true" style="position: absolute; left: -8px; top: 9px; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; background: #ffffff; border: 1px solid #d8dcf2; box-shadow: 0 1px 2px rgba(9, 9, 11, 0.06); display: flex; align-items: center; justify-content: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; line-height: 1; color: #4f46e5;">#</span>
+
+        <div style="display: flex; align-items: baseline; gap: 7px; padding: 8px 8px 3px 0;">
+          <span style="flex: none; width: 6px; height: 6px; border-radius: 50%; background: #4f46e5; align-self: center; box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);"></span>
+          <span style="font-size: 12px; font-weight: 650; color: #18181b; overflow-wrap: anywhere;">charts.example.com</span>
+          <span style="font-size: 11.5px; color: #71717a; overflow-wrap: anywhere;">/render</span>
+          <span style="margin-left: auto; flex: none; padding: 2px 7px; border-radius: 999px; background: #ffffff; border: 1px solid rgba(9, 9, 11, 0.07); font-size: 10px; line-height: 1.4; color: #71717a;">3 个参数</span>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 1px; padding: 0 8px 2px 5px;">
+          <div style="display: flex; align-items: center; border-radius: 8px; padding: 1px 2px; transition: background-color 0.12s ease, box-shadow 0.12s ease;" style-hover="background: #ffffff; box-shadow: inset 2px 0 0 #4f46e5">
+            <span style="flex: none; width: 8px;"></span>
+            <button aria-label="复制键名 type" title="复制键名" style="flex: 0 0 108px; padding: 8px; border: 0; border-radius: 6px; background: none; color: #52525b; font-size: 12.5px; font-weight: 600; line-height: 1.45; text-align: left; cursor: pointer;">type</button>
+            <button aria-label="复制值 line" title="复制值" style="flex: 1 1 auto; min-width: 0; padding: 8px; border: 0; border-radius: 6px; background: none; color: #27272a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; text-align: left; cursor: pointer;">line</button>
+            <button aria-label="编辑 type" title="编辑值" style="flex: none; width: 30px; height: 30px; margin-left: 2px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e9e9ee; color: #4f46e5">
+              <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+            </button>
+          </div>
+          <div style="display: flex; align-items: center; border-radius: 8px; padding: 1px 2px; transition: background-color 0.12s ease, box-shadow 0.12s ease;" style-hover="background: #ffffff; box-shadow: inset 2px 0 0 #4f46e5">
+            <span style="flex: none; width: 8px;"></span>
+            <button aria-label="复制键名 from" title="复制键名" style="flex: 0 0 108px; padding: 8px; border: 0; border-radius: 6px; background: none; color: #52525b; font-size: 12.5px; font-weight: 600; line-height: 1.45; text-align: left; cursor: pointer;">from</button>
+            <button aria-label="复制值 2026-10-01" title="复制值" style="flex: 1 1 auto; min-width: 0; padding: 8px; border: 0; border-radius: 6px; background: none; color: #27272a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; text-align: left; cursor: pointer;">2026-10-01</button>
+            <button aria-label="编辑 from" title="编辑值" style="flex: none; width: 30px; height: 30px; margin-left: 2px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e9e9ee; color: #4f46e5">
+              <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+            </button>
+          </div>
+          <div style="display: flex; align-items: center; border-radius: 8px; padding: 1px 2px; transition: background-color 0.12s ease, box-shadow 0.12s ease;" style-hover="background: #ffffff; box-shadow: inset 2px 0 0 #4f46e5">
+            <span style="flex: none; width: 8px;"></span>
+            <button aria-label="复制键名 to" title="复制键名" style="flex: 0 0 108px; padding: 8px; border: 0; border-radius: 6px; background: none; color: #52525b; font-size: 12.5px; font-weight: 600; line-height: 1.45; text-align: left; cursor: pointer;">to</button>
+            <button aria-label="复制值 2026-10-31" title="复制值" style="flex: 1 1 auto; min-width: 0; padding: 8px; border: 0; border-radius: 6px; background: none; color: #27272a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; text-align: left; cursor: pointer;">2026-10-31</button>
+            <button aria-label="编辑 to" title="编辑值" style="flex: none; width: 30px; height: 30px; margin-left: 2px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e9e9ee; color: #4f46e5">
+              <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- 段 3（嵌套 2 级） -->
+        <div style="position: relative; margin-left: 10px; margin-top: 4px; border-left: 2px solid #c6cbea; border-radius: 9px; background: #efeff6; padding: 2px 8px 4px 12px;">
+          <span aria-hidden="true" style="position: absolute; left: -8px; top: 9px; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; background: #ffffff; border: 1px solid #c6cbea; box-shadow: 0 1px 2px rgba(9, 9, 11, 0.06); display: flex; align-items: center; justify-content: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; line-height: 1; color: #3730a3;">#</span>
+
+          <div style="display: flex; align-items: baseline; gap: 7px; padding: 8px 8px 3px 0;">
+            <span style="flex: none; width: 6px; height: 6px; border-radius: 50%; background: #4338ca; align-self: center; box-shadow: 0 0 0 3px rgba(67, 56, 202, 0.14);"></span>
+            <span style="font-size: 12px; font-weight: 650; color: #18181b; overflow-wrap: anywhere;">tables.example.com</span>
+            <span style="font-size: 11.5px; color: #71717a; overflow-wrap: anywhere;">/grid</span>
+            <span style="margin-left: auto; flex: none; padding: 2px 7px; border-radius: 999px; background: #ffffff; border: 1px solid rgba(9, 9, 11, 0.07); font-size: 10px; line-height: 1.4; color: #71717a;">2 个参数</span>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 1px; padding: 0 8px 4px 5px;">
+            <div style="display: flex; align-items: center; border-radius: 8px; padding: 1px 2px; transition: background-color 0.12s ease, box-shadow 0.12s ease;" style-hover="background: #ffffff; box-shadow: inset 2px 0 0 #4f46e5">
+              <span style="flex: none; width: 8px;"></span>
+              <button aria-label="复制键名 sort" title="复制键名" style="flex: 0 0 108px; padding: 8px; border: 0; border-radius: 6px; background: none; color: #52525b; font-size: 12.5px; font-weight: 600; line-height: 1.45; text-align: left; cursor: pointer;">sort</button>
+              <button aria-label="复制值 amount" title="复制值" style="flex: 1 1 auto; min-width: 0; padding: 8px; border: 0; border-radius: 6px; background: none; color: #27272a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; text-align: left; cursor: pointer;">amount</button>
+              <button aria-label="编辑 sort" title="编辑值" style="flex: none; width: 30px; height: 30px; margin-left: 2px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e9e9ee; color: #4f46e5">
+                <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+              </button>
+            </div>
+            <div style="display: flex; align-items: center; border-radius: 8px; padding: 1px 2px; transition: background-color 0.12s ease, box-shadow 0.12s ease;" style-hover="background: #ffffff; box-shadow: inset 2px 0 0 #4f46e5">
+              <span style="flex: none; width: 8px;"></span>
+              <button aria-label="复制键名 dir" title="复制键名" style="flex: 0 0 108px; padding: 8px; border: 0; border-radius: 6px; background: none; color: #52525b; font-size: 12.5px; font-weight: 600; line-height: 1.45; text-align: left; cursor: pointer;">dir</button>
+              <button aria-label="复制值 desc" title="复制值" style="flex: 1 1 auto; min-width: 0; padding: 8px; border: 0; border-radius: 6px; background: none; color: #27272a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; text-align: left; cursor: pointer;">desc</button>
+              <button aria-label="编辑 dir" title="编辑值" style="flex: none; width: 30px; height: 30px; margin-left: 2px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e9e9ee; color: #4f46e5">
+                <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <footer style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px 11px; border-top: 1px solid rgba(9, 9, 11, 0.07);">
+      <span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #71717a;">按 # 逐级缩进<span style="color: #d4d4d8;">·</span>单击复制</span>
+      <span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #71717a;"><kbd style="display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 1px solid rgba(9, 9, 11, 0.12); border-bottom-width: 2px; border-radius: 4px; background: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; color: #52525b;">Esc</kbd>关闭</span>
+    </footer>
+
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":620,"height":720}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

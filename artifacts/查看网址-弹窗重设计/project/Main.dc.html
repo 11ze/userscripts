@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>查看网址 · 查看态</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body {
+    margin: 0;
+    background: #eef1f5;
+    color: #18181b;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font-family: inherit; }
+  .pv-panel { animation: pv-in 0.18s cubic-bezier(0.2, 0, 0, 1); }
+  .pv-toast { animation: pv-toast-in 0.16s ease-out; }
+  @keyframes pv-in {
+    from { opacity: 0; transform: translateY(-6px) scale(0.995); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes pv-toast-in {
+    from { opacity: 0; transform: translate(-50%, 4px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pv-panel, .pv-toast { animation: none; }
+  }
+</style>
+</helmet>
+<div style="position: relative; width: 620px; height: 720px; overflow: hidden; background: linear-gradient(180deg, #f0f2f6 0%, #e9ecf1 100%);">
+
+  <!-- 宿主页面（背景占位） -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, #f7f8fa 0%, #eef1f5 100%);">
+    <div style="height: 46px; background: #ffffff; border-bottom: 1px solid #e8eaee; display: flex; align-items: center; gap: 10px; padding: 0 22px;">
+      <div style="width: 18px; height: 18px; border-radius: 6px; background: #d7dbe2;"></div>
+      <div style="width: 92px; height: 8px; border-radius: 4px; background: #dde1e7;"></div>
+      <div style="flex: 1;"></div>
+      <div style="width: 34px; height: 8px; border-radius: 4px; background: #e4e7ec;"></div>
+      <div style="width: 34px; height: 8px; border-radius: 4px; background: #e4e7ec;"></div>
+      <div style="width: 26px; height: 26px; border-radius: 50%; background: #e4e7ec;"></div>
+    </div>
+    <div style="padding: 26px 24px;">
+      <div style="width: 150px; height: 14px; border-radius: 7px; background: #dfe3e9;"></div>
+      <div style="margin-top: 10px; width: 236px; height: 8px; border-radius: 4px; background: #e6e9ee;"></div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 22px;">
+        <div style="height: 86px; border-radius: 10px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+        <div style="height: 86px; border-radius: 10px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+        <div style="height: 86px; border-radius: 10px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+      </div>
+      <div style="margin-top: 16px; height: 210px; border-radius: 12px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+    </div>
+  </div>
+
+  <!-- 面板 -->
+  <sc-if value="{{ isOpen }}" hint-placeholder-val="{{ true }}">
+    <section class="pv-panel" role="dialog" aria-label="网址参数" style="position: absolute; left: 60px; top: 66px; width: 500px; background: linear-gradient(180deg, #ffffff 0%, #fbfbfc 100%); border: 1px solid rgba(9, 9, 11, 0.09); border-radius: 16px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px rgba(9, 9, 11, 0.04), 0 18px 44px -10px rgba(9, 9, 11, 0.22); color: #18181b; overflow: hidden;">
+
+      <header style="padding: 14px 14px 10px;">
+        <div style="display: flex; align-items: center; gap: 9px;">
+          <span aria-hidden="true" style="flex: none; width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(180deg, #f2f3ff 0%, #eaecff 100%); border: 1px solid rgba(79, 70, 229, 0.16); box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(79, 70, 229, 0.08); display: flex; align-items: center; justify-content: center; color: #4f46e5;">
+            <svg focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+          </span>
+          <h2 style="flex: 1; margin: 0; font-size: 13px; font-weight: 650; letter-spacing: 0.01em;">网址参数</h2>
+          <button onClick="{{ close }}" aria-label="关闭" title="关闭" style="flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #71717a; cursor: pointer;" style-hover="background: #f1f1f4; color: #18181b" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: 2px">
+            <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+          </button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px;">
+          <button onClick="{{ toggleUrl }}" aria-expanded="{{ urlAria }}" aria-label="展开完整地址" title="展开完整地址" style="flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left;" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: 3px; border-radius: 6px">
+            <span style="{{ urlStyle }}">{{ urlText }}</span>
+            <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="{{ chevronStyle }}"><path d="m6 9 6 6 6-6"></path></svg>
+          </button>
+          <button onClick="{{ copyUrl }}" aria-label="复制完整地址" title="复制完整地址" style="flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 6px; background: none; color: #52525b; cursor: pointer;" style-hover="background: #f1f1f4; color: #18181b" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: 2px">
+            <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>
+          </button>
+        </div>
+      </header>
+
+      <div style="padding: 2px 14px 0; display: flex; align-items: center; gap: 8px;">
+        <span style="font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; color: #71717a;">查询参数</span>
+        <span style="flex: 1; height: 1px; background: linear-gradient(90deg, rgba(9, 9, 11, 0.1), rgba(9, 9, 11, 0));"></span>
+      </div>
+
+      <div style="padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 1px;">
+        <sc-for list="{{ rows }}" as="row" hint-placeholder-count="3">
+
+          <!-- 查看行 -->
+          <sc-if value="{{ row.isViewing }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; align-items: center; border-radius: 8px; padding: 1px 2px; transition: background-color 0.12s ease, box-shadow 0.12s ease; {{ row.rowBg }}" style-hover="background: #f7f7f9; box-shadow: inset 2px 0 0 #4f46e5">
+              <span style="flex: none; width: 8px; display: flex; justify-content: center; align-items: center;">
+                <sc-if value="{{ row.dirty }}" hint-placeholder-val="{{ false }}">
+                  <span style="width: 5px; height: 5px; border-radius: 50%; background: #b45309;"></span>
+                </sc-if>
+              </span>
+              <button onClick="{{ row.copyKey }}" aria-label="{{ row.keyAria }}" title="复制键名" style="flex: 0 0 130px; padding: 8px; border: 0; border-radius: 6px; background: none; color: #52525b; font-size: 12.5px; font-weight: 600; line-height: 1.45; text-align: left; cursor: pointer; overflow-wrap: anywhere;" style-hover="color: #18181b" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: -2px">{{ row.key }}</button>
+              <button onClick="{{ row.copyValue }}" aria-label="{{ row.valueAria }}" title="复制值" style="flex: 1 1 auto; min-width: 0; padding: 8px; border: 0; border-radius: 6px; background: none; color: #27272a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; text-align: left; cursor: pointer; overflow-wrap: anywhere;" style-hover="color: #000000" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: -2px">{{ row.value }}</button>
+              <button onClick="{{ row.edit }}" aria-label="{{ row.editAria }}" title="编辑值" style="flex: none; width: 30px; height: 30px; margin-left: 2px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e9e9ee; color: #4f46e5" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: 2px">
+                <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+              </button>
+            </div>
+          </sc-if>
+
+          <!-- 编辑行 -->
+          <sc-if value="{{ row.isEditing }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; align-items: center; gap: 2px; padding: 1px 2px; border-radius: 8px; background: #ffffff;">
+              <span style="flex: none; width: 8px;"></span>
+              <span style="flex: 0 0 130px; padding: 8px; font-size: 12.5px; font-weight: 600; color: #52525b; line-height: 1.45; overflow-wrap: anywhere;">{{ row.key }}</span>
+              <input ref="{{ input }}" value="{{ row.draft }}" onChange="{{ row.change }}" onKeyDown="{{ row.keydown }}" aria-label="{{ row.editAria }}" style="flex: 1 1 auto; min-width: 0; height: 30px; box-sizing: border-box; border: 1px solid #4f46e5; border-radius: 6px; background: #ffffff; color: #18181b; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; padding: 0 8px; outline: none;" style-focus="box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14)">
+              <button onClick="{{ row.save }}" aria-label="保存修改" title="保存（Enter）" style="flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: none; color: #18181b; cursor: pointer;" style-hover="background: #f1f1f4" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: 2px">
+                <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+              </button>
+              <button onClick="{{ row.cancel }}" aria-label="取消修改" title="取消（Esc）" style="flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: none; color: #71717a; cursor: pointer;" style-hover="background: #f1f1f4; color: #18181b" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: 2px">
+                <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+              </button>
+            </div>
+          </sc-if>
+
+        </sc-for>
+      </div>
+
+      <sc-if value="{{ hasDirty }}" hint-placeholder-val="{{ false }}">
+        <footer style="display: flex; align-items: center; gap: 8px; padding: 9px 10px 10px 14px; border-top: 1px solid rgba(9, 9, 11, 0.07); background: rgba(251, 251, 252, 0.92);">
+          <span style="display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: rgba(180, 83, 9, 0.08); border: 1px solid rgba(180, 83, 9, 0.16); font-size: 11px; font-weight: 600; color: #92400e;">
+            <span style="width: 5px; height: 5px; border-radius: 50%; background: #b45309;"></span>{{ dirtyCount }} 处修改
+          </span>
+          <span style="flex: 1;"></span>
+          <button onClick="{{ revertAll }}" style="display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 1px solid rgba(9, 9, 11, 0.12); border-radius: 8px; background: #ffffff; color: #3f3f46; font-size: 11.5px; font-weight: 600; cursor: pointer;" style-hover="background: #f4f4f5" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: 2px">
+            <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10a6 6 0 0 1 6 6v1"></path></svg>
+            还原
+          </button>
+          <button onClick="{{ applyAll }}" style="display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: #18181b; color: #ffffff; font-size: 11.5px; font-weight: 600; cursor: pointer;" style-hover="background: #000000" style-focus-visible="outline: 2px solid #4f46e5; outline-offset: 2px">
+            应用并跳转
+            <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"></path><path d="M7 7h10v10"></path></svg>
+          </button>
+        </footer>
+      </sc-if>
+
+      <sc-if value="{{ noDirty }}" hint-placeholder-val="{{ true }}">
+        <footer style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px 11px; border-top: 1px solid rgba(9, 9, 11, 0.07);">
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #71717a;">单击复制<span style="color: #d4d4d8;">·</span><kbd style="display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 1px solid rgba(9, 9, 11, 0.12); border-bottom-width: 2px; border-radius: 4px; background: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; color: #52525b;">E</kbd>编辑</span>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 11px; color: #71717a;"><kbd style="display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border: 1px solid rgba(9, 9, 11, 0.12); border-bottom-width: 2px; border-radius: 4px; background: #ffffff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; color: #52525b;">Esc</kbd>关闭</span>
+        </footer>
+      </sc-if>
+
+      <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+        <div class="pv-toast" role="status" aria-live="polite" style="position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 8px; background: #18181b; border: 1px solid rgba(255, 255, 255, 0.12); color: #ffffff; font-size: 11.5px; font-weight: 600; white-space: nowrap; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); pointer-events: none;">
+          <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+          {{ toast }}
+        </div>
+      </sc-if>
+
+    </section>
+  </sc-if>
+
+  <sc-if value="{{ isClosed }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px;">
+      <button onClick="{{ reopen }}" style="height: 34px; padding: 0 14px; border: 1px solid rgba(24, 24, 27, 0.12); border-radius: 8px; background: #ffffff; color: #18181b; font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(24, 24, 27, 0.08);" style-hover="background: #f4f4f5">重新打开面板</button>
+      <span style="font-size: 11px; color: #71717a;">制作说明：实际入口为 Ctrl+U 或油猴菜单</span>
+    </div>
+  </sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":620,"height":720}}'>
+const BASE = 'https://admin.example.com/dashboard';
+const PARAMS = [
+  { key: 'tab', value: 'overview' },
+  { key: 'range', value: '7d' },
+  { key: 'refresh', value: '30' }
+];
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.inputRef = React.createRef();
+    this.toastTimer = null;
+    const values = PARAMS.map(function (param) { return param.value; });
+    this.state = {
+      isOpen: true,
+      urlExpanded: false,
+      editing: -1,
+      draft: '',
+      values: values,
+      dirty: values.map(function () { return false; }),
+      toast: null
+    };
+  }
+
+  componentDidUpdate() {
+    if (this.state.editing < 0) return;
+    const input = this.inputRef.current;
+    if (input && document.activeElement !== input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  componentWillUnmount() {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+  }
+
+  flash(message) {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.setState({ toast: message });
+    this.toastTimer = setTimeout(() => this.setState({ toast: null }), 1500);
+  }
+
+  copy(text, message) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(function () {});
+      }
+    } catch (err) {}
+    this.flash(message);
+  }
+
+  currentUrl() {
+    const query = PARAMS.map((param, index) => param.key + '=' + this.state.values[index]).join('&');
+    return BASE + '?' + query;
+  }
+
+  startEdit(index) {
+    this.setState({ editing: index, draft: this.state.values[index] });
+  }
+
+  commit(index) {
+    const values = this.state.values.slice();
+    const dirty = this.state.dirty.slice();
+    values[index] = this.state.draft;
+    dirty[index] = this.state.draft !== PARAMS[index].value;
+    this.setState({ values: values, dirty: dirty, editing: -1 });
+  }
+
+  renderVals() {
+    const url = this.currentUrl();
+    const rows = PARAMS.map((param, index) => {
+      const isEditing = this.state.editing === index;
+      return {
+        key: param.key,
+        value: this.state.values[index],
+        draft: this.state.draft,
+        isEditing: isEditing,
+        isViewing: !isEditing,
+        dirty: this.state.dirty[index],
+        rowBg: this.state.dirty[index] ? 'background: rgba(180, 83, 9, 0.06);' : 'background: transparent;',
+        copyKey: () => this.copy(param.key, '已复制键名'),
+        copyValue: () => this.copy(this.state.values[index], '已复制值'),
+        edit: () => this.startEdit(index),
+        change: (event) => this.setState({ draft: event.target.value }),
+        keydown: (event) => {
+          if (event.key === 'Enter') this.commit(index);
+          if (event.key === 'Escape') this.setState({ editing: -1 });
+        },
+        save: () => this.commit(index),
+        cancel: () => this.setState({ editing: -1 }),
+        keyAria: '复制键名 ' + param.key,
+        valueAria: '复制值 ' + this.state.values[index],
+        editAria: '编辑 ' + param.key
+      };
+    });
+
+    const dirtyCount = this.state.dirty.filter(Boolean).length;
+
+    const urlStyle = this.state.urlExpanded
+      ? 'display: block; flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.65; color: #52525b; overflow-wrap: anywhere; word-break: break-all; max-height: 92px; overflow-y: auto; text-align: left;'
+      : 'display: block; flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.65; color: #52525b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;';
+
+    const chevronStyle = 'flex: none; color: #71717a; transition: transform 0.15s ease;'
+      + (this.state.urlExpanded ? ' transform: rotate(180deg);' : '');
+
+    return {
+      isOpen: this.state.isOpen,
+      isClosed: !this.state.isOpen,
+      toast: this.state.toast,
+      rows: rows,
+      dirtyCount: dirtyCount,
+      hasDirty: dirtyCount > 0,
+      noDirty: dirtyCount === 0,
+      input: this.inputRef,
+      urlText: url,
+      urlAria: this.state.urlExpanded ? 'true' : 'false',
+      urlStyle: urlStyle,
+      chevronStyle: chevronStyle,
+      toggleUrl: () => this.setState({ urlExpanded: !this.state.urlExpanded }),
+      copyUrl: () => this.copy(url, '已复制地址'),
+      close: () => this.setState({ isOpen: false, editing: -1 }),
+      reopen: () => this.setState({ isOpen: true }),
+      revertAll: () => this.setState({
+        values: PARAMS.map(function (param) { return param.value; }),
+        dirty: PARAMS.map(function () { return false; }),
+        editing: -1
+      }),
+      applyAll: () => {
+        const values = this.state.values.slice();
+        const dirty = this.state.dirty.slice();
+        if (this.state.editing >= 0) {
+          values[this.state.editing] = this.state.draft;
+          dirty[this.state.editing] = this.state.draft !== PARAMS[this.state.editing].value;
+        }
+        this.setState({ values: values, dirty: dirty, editing: -1 });
+        this.flash('已应用 · 模拟跳转');
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

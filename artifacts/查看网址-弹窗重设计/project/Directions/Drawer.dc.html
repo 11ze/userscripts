@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>查看网址 · 侧栏抽屉方向</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body {
+    margin: 0;
+    background: #eef1f5;
+    color: #18181b;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+</style>
+</helmet>
+<div style="position: relative; width: 640px; height: 720px; overflow: hidden; background: #eef1f5;">
+
+  <!-- 宿主页面（背景占位） -->
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: #f4f5f7;">
+    <div style="height: 46px; background: #ffffff; border-bottom: 1px solid #e8eaee; display: flex; align-items: center; gap: 10px; padding: 0 22px;">
+      <div style="width: 18px; height: 18px; border-radius: 6px; background: #d7dbe2;"></div>
+      <div style="width: 92px; height: 8px; border-radius: 4px; background: #dde1e7;"></div>
+      <div style="flex: 1;"></div>
+      <div style="width: 34px; height: 8px; border-radius: 4px; background: #e4e7ec;"></div>
+      <div style="width: 34px; height: 8px; border-radius: 4px; background: #e4e7ec;"></div>
+      <div style="width: 26px; height: 26px; border-radius: 50%; background: #e4e7ec;"></div>
+    </div>
+    <div style="padding: 26px 24px;">
+      <div style="width: 150px; height: 14px; border-radius: 7px; background: #dfe3e9;"></div>
+      <div style="margin-top: 10px; width: 236px; height: 8px; border-radius: 4px; background: #e6e9ee;"></div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 22px;">
+        <div style="height: 86px; border-radius: 10px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+        <div style="height: 86px; border-radius: 10px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+      </div>
+      <div style="margin-top: 16px; height: 210px; border-radius: 12px; background: #ffffff; border: 1px solid #e9ecf1;"></div>
+    </div>
+  </div>
+
+  <!-- 背景备选 C：右侧抽屉 -->
+  <section role="dialog" aria-label="网址参数" style="position: absolute; right: 0; top: 0; width: 380px; height: 720px; box-sizing: border-box; display: flex; flex-direction: column; background: #fdfdfe; border-left: 1px solid rgba(24, 24, 27, 0.09); border-radius: 14px 0 0 14px; box-shadow: -10px 0 32px rgba(24, 24, 27, 0.12); color: #18181b; overflow: hidden;">
+
+    <header style="padding: 18px 16px 0;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <h2 style="margin: 0; font-size: 13px; font-weight: 650;">网址参数</h2>
+        <span style="flex: 1;"></span>
+        <button aria-label="关闭" title="关闭" style="width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #71717a; cursor: pointer;" style-hover="background: #f4f4f5; color: #18181b">
+          <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <div style="margin-top: 3px; font-size: 11.5px; color: #71717a; overflow-wrap: anywhere;">admin.example.com /dashboard</div>
+    </header>
+
+    <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 8px;">
+
+      <div style="padding: 11px 12px; border-radius: 10px; background: #f4f4f5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.7; color: #52525b; overflow-wrap: anywhere; word-break: break-all;">https://admin.example.com/dashboard?tab=overview&amp;range=7d&amp;refresh=30</div>
+
+      <div style="display: flex; align-items: center; gap: 6px; margin: 18px 0 2px;">
+        <span style="font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; color: #71717a;">查询参数</span>
+        <span style="font-size: 10.5px; color: #71717a;">3</span>
+      </div>
+
+      <div style="display: flex; flex-direction: column;">
+
+        <div style="display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; border-bottom: 1px solid rgba(24, 24, 27, 0.06);">
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-size: 11px; font-weight: 600; color: #71717a; overflow-wrap: anywhere;">tab</div>
+            <div style="margin-top: 3px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.55; color: #18181b; overflow-wrap: anywhere;">overview</div>
+          </div>
+          <button aria-label="编辑 tab" title="编辑值" style="flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e7e7ea; color: #18181b">
+            <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+          </button>
+        </div>
+
+        <div style="display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; border-bottom: 1px solid rgba(24, 24, 27, 0.06);">
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-size: 11px; font-weight: 600; color: #71717a; overflow-wrap: anywhere;">range</div>
+            <div style="margin-top: 3px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.55; color: #18181b; overflow-wrap: anywhere;">7d</div>
+          </div>
+          <button aria-label="编辑 range" title="编辑值" style="flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e7e7ea; color: #18181b">
+            <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+          </button>
+        </div>
+
+        <div style="display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; border-bottom: 1px solid rgba(24, 24, 27, 0.06);">
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-size: 11px; font-weight: 600; color: #71717a; overflow-wrap: anywhere;">refresh</div>
+            <div style="margin-top: 3px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.55; color: #18181b; overflow-wrap: anywhere;">30</div>
+          </div>
+          <button aria-label="编辑 refresh" title="编辑值" style="flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #8e8e96; cursor: pointer;" style-hover="background: #e7e7ea; color: #18181b">
+            <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+          </button>
+        </div>
+
+      </div>
+
+    </div>
+
+    <footer style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid rgba(24, 24, 27, 0.07); background: #fcfcfd;">
+      <button style="flex: 1; height: 36px; border: 1px solid rgba(24, 24, 27, 0.12); border-radius: 8px; background: #ffffff; color: #3f3f46; font-size: 12px; font-weight: 600; cursor: pointer;" style-hover="background: #f4f4f5">关闭</button>
+      <button style="flex: 1.4; height: 36px; border: 0; border-radius: 8px; background: #18181b; color: #ffffff; font-size: 12px; font-weight: 600; cursor: pointer;" style-hover="background: #000000">复制完整地址</button>
+    </footer>
+
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":720}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

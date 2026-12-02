@@ -1,13 +1,12 @@
 'use strict';
 
 /**
- * popup 开关生命周期测试
+ * popup 生命周期与交互测试
  *
  * 通过 vm 桩环境执行 url_viewer.user.js 全文，从 GM_registerMenuCommand 桩
  * 捕获菜单入口、从 document 桩捕获 keydown 入口，在入口行为层面断言：
- * open 幂等（连点菜单不叠层）、任何关路径都成对摘除 document click 监听器。
- * 历史缺陷：幂等检查与 listener 清理各只覆盖一条路径（菜单连点叠同 ID popup、
- * Ctrl+U/关闭钮关闭后旧监听器空转），死 ID 'url-reader-menu-item' 判断恒假。
+ * open 幂等（连点菜单不叠层）、任何关路径都成对摘除 document click 监听器；
+ * 以及重设计后的查看/编辑/脏值/应用/键盘结构。
  */
 
 import test from 'node:test';
@@ -26,6 +25,8 @@ function makeEl(tag, onFocus) {
     id: '',
     className: '',
     textContent: '',
+    value: '',
+    title: '',
     focused: false,
     innerHTML: '',
     style: {},
@@ -68,19 +69,6 @@ function makeEl(tag, onFocus) {
       replacement.parentElement = parent;
       el.parentElement = null;
     },
-    querySelector(selector) {
-      // 支持底栏用的 '.className' 形式
-      if (selector.startsWith('.')) {
-        const cls = selector.slice(1);
-        return findDescendant(
-          el,
-          (node) =>
-            typeof node.className === 'string' &&
-            node.className.split(/\s+/).includes(cls)
-        );
-      }
-      return null;
-    },
     contains(node) {
       if (el === node) return true;
       return el.children.some(
@@ -99,7 +87,14 @@ function makeEl(tag, onFocus) {
         const classes = el.className ? el.className.split(/\s+/) : [];
         el.className = classes.filter((name) => !names.includes(name)).join(' ');
       },
-      toggle() {},
+      toggle(name, force) {
+        const classes = el.className ? el.className.split(/\s+/) : [];
+        const has = classes.includes(name);
+        const should = force === undefined ? !has : Boolean(force);
+        if (should && !has) classes.push(name);
+        if (!should && has) classes.splice(classes.indexOf(name), 1);
+        el.className = classes.join(' ');
+      },
     },
   };
   return el;
@@ -115,12 +110,41 @@ function findDescendant(root, predicate) {
   return null;
 }
 
+function countDescendants(root, predicate) {
+  let count = 0;
+  const walk = (node) => {
+    for (const child of node.children) {
+      if (predicate(child)) count += 1;
+      walk(child);
+    }
+  };
+  walk(root);
+  return count;
+}
+
+function hasClass(el, name) {
+  return typeof el.className === 'string' && el.className.split(/\s+/).includes(name);
+}
+
+function findByAria(root, label) {
+  return findDescendant(root, (el) => el.getAttribute('aria-label') === label);
+}
+
+function findByText(root, value) {
+  return findDescendant(root, (el) => el.textContent === value);
+}
+
+function tick() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } = {}) {
   const source = fs.readFileSync(sourcePath, 'utf8');
   const menuCommands = [];
   const docListeners = [];
-  // 导航事件按发生顺序记录：href 赋值与 reload 的先后是 v0.4.3 修复的契约
   const navigation = { events: [] };
+  const copied = [];
+  const timers = [];
 
   const setActive = (node) => {
     if (document.activeElement) document.activeElement.focused = false;
@@ -162,10 +186,24 @@ function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } 
     console: { log() {}, error() {}, warn() {} },
     URL,
     URLSearchParams,
-    setTimeout,
+    setTimeout(fn) {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout(id) {
+      if (id > 0) timers[id - 1] = null;
+    },
     GM_addStyle() {},
     GM_registerMenuCommand(label, callback) {
       menuCommands.push({ label, callback });
+    },
+    navigator: {
+      clipboard: {
+        writeText(value) {
+          copied.push(value);
+          return Promise.resolve();
+        },
+      },
     },
     addEventListener() {},
     document,
@@ -182,6 +220,7 @@ function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } 
     document,
     docListeners,
     navigation,
+    copied,
     openFromMenu: () => menuCommands[0].callback(),
     pressEscape: () => {
       const keydown = docListeners.find((entry) => entry.type === 'keydown');
@@ -199,15 +238,41 @@ function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } 
     popupCount: () =>
       body.children.filter((child) => child.id === '11ze-url-reader-popup')
         .length,
-    findCloseButton: (popup) =>
-      findDescendant(
-        popup,
-        (el) => el.tagName === 'button' && el.textContent === '关闭（Ctrl + U）'
-      ),
+    findCloseButton: (popup) => findByAria(popup, '关闭'),
     clickListeners: () =>
       docListeners.filter((entry) => entry.type === 'click').length,
   };
 }
+
+function getPopup(viewer) {
+  return viewer.body.children.find(
+    (child) => child.id === '11ze-url-reader-popup'
+  );
+}
+
+function clickAria(viewer, popup, label) {
+  const el = findByAria(popup, label);
+  assert.ok(el, `缺少 aria-label="${label}" 的元素`);
+  el.onclick();
+  return el;
+}
+
+function getInput(popup) {
+  return findDescendant(popup, (el) => el.tagName === 'input');
+}
+
+function pressPopupKey(popup, key, target) {
+  const handler = popup.listeners.keydown;
+  assert.ok(handler, 'popup 上没有 keydown 监听');
+  handler({
+    key,
+    target,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+}
+
+// ==================== 生命周期 ====================
 
 test('菜单连点两次不叠层：body 里始终只有一个 popup', () => {
   const viewer = loadScript();
@@ -222,9 +287,7 @@ test('弹窗语义：role=dialog、aria-label，打开后焦点落在关闭钮',
   const viewer = loadScript();
 
   viewer.openFromMenu();
-  const popup = viewer.body.children.find(
-    (child) => child.id === '11ze-url-reader-popup'
-  );
+  const popup = getPopup(viewer);
 
   assert.equal(popup.getAttribute('role'), 'dialog');
   assert.equal(popup.getAttribute('aria-label'), '网址参数');
@@ -282,11 +345,8 @@ test('关闭钮关闭后 popup 移除且 click 监听器成对摘除', () => {
   const viewer = loadScript();
 
   viewer.openFromMenu();
-  const popup = viewer.body.children.find(
-    (child) => child.id === '11ze-url-reader-popup'
-  );
-  const closeButton = viewer.findCloseButton(popup);
-  closeButton.onclick();
+  const popup = getPopup(viewer);
+  viewer.findCloseButton(popup).onclick();
 
   assert.equal(viewer.popupCount(), 0);
   assert.equal(viewer.clickListeners(), 0);
@@ -310,186 +370,398 @@ test('裸 % 的 href：打开不抛 URIError，弹窗照常出现', () => {
   assert.equal(viewer.popupCount(), 1);
 });
 
-// ==================== 编辑会话组合层 ====================
-// 纯函数（parseUrl/buildUrl/shouldReloadAfterNavigate）各自在 url.test 锁定，
-// 这里锁的是把它们串起来的 confirm/cancel 调用序列——v0.4.3 的 reload 竞态
-// 缺陷正出在这层。期望 URL 字面量取自 url.test 的 buildUrl 既有用例。
+// ==================== 查看结构 ====================
 
-function getPopup(viewer) {
-  return viewer.body.children.find(
-    (child) => child.id === '11ze-url-reader-popup'
-  );
-}
-
-function clickBarButton(popup, text) {
-  const button = findDescendant(
-    popup,
-    (el) => el.tagName === 'button' && el.textContent === text
-  );
-  button.onclick();
-}
-
-test('编辑→确定：采纳输入值，href 收到新串，search 变化不 reload', () => {
-  const viewer = loadScript();
+test('单段 URL：不渲染 host 段头，只有查询参数与行', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
 
   viewer.openFromMenu();
   const popup = getPopup(viewer);
-  clickBarButton(popup, '编辑');
-  const input = findDescendant(popup, (el) => el.tagName === 'input');
-  input.value = '9';
-  clickBarButton(popup, '确定');
 
-  assert.deepEqual(viewer.navigation.events, [
-    { type: 'href', value: 'https://example.com/p?x=9#frag#b?y=2' },
-  ]);
-});
-
-test('编辑→确定（值未变）：same-document 导航补 reload，href 赋值在前', () => {
-  const viewer = loadScript();
-
-  viewer.openFromMenu();
-  const popup = getPopup(viewer);
-  clickBarButton(popup, '编辑');
-  clickBarButton(popup, '确定');
-
-  assert.deepEqual(viewer.navigation.events, [
-    { type: 'href', value: 'https://example.com/p?x=1#frag#b?y=2' },
-    { type: 'reload' },
-  ]);
-});
-
-test('编辑→取消：不导航，input 换回 span 且按模型值渲染', () => {
-  const viewer = loadScript();
-
-  viewer.openFromMenu();
-  const popup = getPopup(viewer);
-  clickBarButton(popup, '编辑');
-  const input = findDescendant(popup, (el) => el.tagName === 'input');
-  input.value = 'zzz';
-  clickBarButton(popup, '取消');
-
-  assert.deepEqual(viewer.navigation.events, []);
-  assert.equal(findDescendant(popup, (el) => el.tagName === 'input'), null);
-  assert.notEqual(
-    findDescendant(popup, (el) => el.tagName === 'span' && el.textContent === '1'),
-    null
-  );
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card')), 0);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-seg-head')), 0);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-section')), 1);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-row')), 2);
   assert.equal(
-    findDescendant(popup, (el) => el.textContent === 'zzz'),
-    null
+    findDescendant(popup, (el) => hasClass(el, 'pv-url-text')).textContent,
+    'https://example.com/p?x=1&y=2'
   );
 });
 
-// ==================== 弹窗重设计（v0.5.0，定稿方向 C 极简） ====================
-// 锁 UI 结构决策：多段序号徽标、复制提示与值 span 同生命周期。
-// hover 底色/前景色与提示显隐是纯 CSS（GM_addStyle），DOM 桩测不到，不在此锁。
-
-function countDescendants(root, predicate) {
-  let count = 0;
-  const walk = (node) => {
-    for (const child of node.children) {
-      if (predicate(child)) count += 1;
-      walk(child);
-    }
-  };
-  walk(root);
-  return count;
-}
-
-function isSegNo(el) {
-  return (
-    typeof el.className === 'string' &&
-    el.className.split(/\s+/).includes('pv-seg-no')
-  );
-}
-
-test('多段 URL：每个段头显示序号徽标（1/2/3）', () => {
-  const viewer = loadScript(); // 默认 href 拆成 3 段
+test('多段 URL：根段头 + 两级嵌套卡片，深度与计数正确', () => {
+  const viewer = loadScript();
 
   viewer.openFromMenu();
   const popup = getPopup(viewer);
 
-  const badgeTexts = [];
-  const walk = (node) => {
-    for (const child of node.children) {
-      if (isSegNo(child)) badgeTexts.push(child.textContent);
-      walk(child);
-    }
-  };
-  walk(popup);
+  const rootSeg = findDescendant(popup, (el) => hasClass(el, 'pv-root-seg'));
+  assert.ok(rootSeg, '多段根段应有 10px 缩进包裹');
+  assert.equal(rootSeg.style.paddingLeft, '10px');
+  assert.ok(findDescendant(rootSeg, (el) => hasClass(el, 'pv-seg-head')));
 
-  assert.deepEqual(badgeTexts, ['1', '2', '3']);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-seg-head')), 3);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card')), 2);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-depth-1')), 1);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-depth-2')), 1);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card-node')), 2);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-row')), 2);
+  assert.ok(findByText(popup, '1 个参数'));
+  assert.ok(findByText(popup, '无参数'));
+  assert.ok(findByText(popup, 'example.com'));
+  assert.ok(findByText(popup, '/p'));
+  assert.ok(findByText(popup, 'frag'));
+  assert.ok(findByText(popup, 'b'));
 });
 
-test('单段 URL：无序号徽标', () => {
+test('无参数 URL：空态，不渲染区段和行', () => {
+  const viewer = loadScript({ href: 'https://example.com/path' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-empty')), 1);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-section')), 0);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-row')), 0);
+  assert.ok(findByText(popup, '这个地址没有查询参数'));
+  assert.ok(findByText(popup, '开关'));
+  assert.ok(findByText(popup, '关闭'));
+  assert.equal(popup.children[0].style.borderBottom, '1px solid var(--pv-hairline)');
+});
+
+test('多段无参数路由 #frag：不走空态，按树展示各段无参数', () => {
+  const viewer = loadScript({ href: 'https://example.com/p#frag' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-empty')), 0);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card')), 1);
+  assert.ok(findByText(popup, 'frag'));
+  assert.ok(findByText(popup, '无参数'));
+  assert.ok(findByText(popup, '按 # 逐级缩进'));
+});
+
+test('≥3 深度：复用深度 2 底色，导轨加深', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1#a?y=2#b?z=3#c?w=4' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card')), 3);
+  const card3 = findDescendant(popup, (el) => hasClass(el, 'pv-depth-3'));
+  assert.ok(card3);
+  assert.equal(card3.style.background, 'var(--pv-card-2)');
+  assert.equal(card3.style.borderLeft, '2px solid var(--pv-rail-3)');
+});
+
+// ==================== 复制 ====================
+
+test('复制键名 / 值 / 地址：剪贴板收到正确内容并出 toast', async () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+
+  clickAria(viewer, popup, '复制键名 x');
+  await tick();
+  assert.deepEqual(viewer.copied, ['x']);
+  assert.ok(findDescendant(popup, (el) => el.textContent === '已复制键名'));
+
+  clickAria(viewer, popup, '复制值 1');
+  await tick();
+  assert.deepEqual(viewer.copied, ['x', '1']);
+  assert.ok(findDescendant(popup, (el) => el.textContent === '已复制值'));
+
+  clickAria(viewer, popup, '复制完整地址');
+  await tick();
+  assert.deepEqual(viewer.copied, [
+    'x',
+    '1',
+    'https://example.com/p?x=1&y=2',
+  ]);
+  assert.ok(findDescendant(popup, (el) => el.textContent === '已复制地址'));
+});
+
+test('复制地址：无改动复制原始 href，有改动复制 buildUrl 结果', async () => {
   const viewer = loadScript({ href: 'https://example.com/p?x=1' });
 
   viewer.openFromMenu();
   const popup = getPopup(viewer);
 
-  assert.equal(countDescendants(popup, isSegNo), 0);
+  clickAria(viewer, popup, '编辑 x');
+  const input = getInput(popup);
+  input.value = '9';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+  clickAria(viewer, popup, '复制完整地址');
+  await tick();
+
+  assert.deepEqual(viewer.copied, ['https://example.com/p?x=9']);
 });
 
-test('「复制值」提示：查看模式存在，编辑模式随值 span 替换消失，取消后恢复', () => {
-  const viewer = loadScript();
+// ==================== 逐行编辑 ====================
+
+test('铅笔→输入→Enter：采纳值、dirty 点/计数、URL 文本更新', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1' });
 
   viewer.openFromMenu();
   const popup = getPopup(viewer);
-  const isValueHint = (el) =>
-    el.tagName === 'span' && el.textContent === '复制值';
+  clickAria(viewer, popup, '编辑 x');
 
-  assert.equal(countDescendants(popup, isValueHint) > 0, true);
+  const input = getInput(popup);
+  assert.ok(input, '编辑态应有 input');
+  assert.equal(input.value, '1');
+  assert.equal(input.focused, true);
+  assert.equal(findByAria(popup, '复制值 1'), null);
 
-  clickBarButton(popup, '编辑');
-  // .editing 门控查看态 hover 底色（CSS），挂类时机在此锁
-  assert.ok(popup.className.split(/\s+/).includes('editing'));
-  assert.equal(countDescendants(popup, isValueHint), 0);
-  // 键名不可编辑：键名提示保留，键名仍可点击复制
-  assert.equal(
-    countDescendants(
-      popup,
-      (el) => el.tagName === 'span' && el.textContent === '复制键名'
-    ) > 0,
-    true
+  input.value = '9';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+
+  assert.equal(getInput(popup), null);
+  const valueButton = findByAria(popup, '复制值 9');
+  assert.ok(valueButton);
+  assert.equal(valueButton.focused, true);
+  assert.ok(hasClass(valueButton.parentElement, 'dirty'));
+  assert.ok(
+    findDescendant(valueButton.parentElement, (el) => hasClass(el, 'pv-dirty-dot'))
   );
-
-  clickBarButton(popup, '取消');
-  assert.equal(countDescendants(popup, isValueHint) > 0, true);
-  assert.ok(!popup.className.split(/\s+/).includes('editing'));
+  assert.ok(findDescendant(popup, (el) => hasClass(el, 'pv-footer-dirty')));
+  assert.ok(findByText(popup, '1 处修改'));
+  assert.equal(
+    findDescendant(popup, (el) => hasClass(el, 'pv-url-text')).textContent,
+    'https://example.com/p?x=9'
+  );
 });
 
-test('编辑后未修改值：编码的参数边界与加号保持原义', () => {
-  const href = 'https://example.com/p?q=a%26b%3Dc&lang=C%2B%2B&tag=a%23b&percent=%2526';
-  const viewer = loadScript({ href });
+test('应用并跳转：href 收到新串，search 变化不 reload', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
+
   viewer.openFromMenu();
   const popup = getPopup(viewer);
-  clickBarButton(popup, '编辑');
-  clickBarButton(popup, '确定');
+  clickAria(viewer, popup, '编辑 x');
+  const input = getInput(popup);
+  input.value = '9';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+  clickAria(viewer, popup, '应用并跳转');
+
   assert.deepEqual(viewer.navigation.events, [
-    { type: 'href', value: href },
-    { type: 'reload' },
+    { type: 'href', value: 'https://example.com/p?x=9&y=2' },
   ]);
 });
 
-test('编码的 iframe 路由：内部参数可编辑，确认后仍属于 src 参数', () => {
-  const viewer = loadScript({ href: 'https://jvs.example.com/#/myiframe?name=demo&src=%2Fpage-design-ui%2F%23%2Flist%2Fuse%3Fid%3Dabc%26jvsAppId%3Dapp1%26lang%3DC%252B%252B%26tag%3Da%2523b' });
+test('应用时提交当前草稿：另一个已改行也进 URL', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
+
   viewer.openFromMenu();
   const popup = getPopup(viewer);
-  clickBarButton(popup, '编辑');
-  const inputs = [];
-  const walk = (el) => {
-    for (const child of el.children) {
-      if (child.tagName === 'input') inputs.push(child);
-      walk(child);
-    }
-  };
-  walk(popup);
-  assert.deepEqual(inputs.map((input) => input.value), ['demo', '/page-design-ui/', 'abc', 'app1', 'C++', 'a#b']);
-  inputs[2].value = 'def&ghi';
-  clickBarButton(popup, '确定');
+  clickAria(viewer, popup, '编辑 x');
+  let input = getInput(popup);
+  input.value = '9';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+
+  clickAria(viewer, popup, '编辑 y');
+  input = getInput(popup);
+  input.value = '8';
+  clickAria(viewer, popup, '应用并跳转');
+
+  assert.deepEqual(viewer.navigation.events, [
+    { type: 'href', value: 'https://example.com/p?x=9&y=8' },
+  ]);
+});
+
+test('Esc 取消编辑：不导航，值回到模型，弹窗仍在', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  clickAria(viewer, popup, '编辑 x');
+
+  const input = getInput(popup);
+  input.value = 'zzz';
+  input.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+
+  assert.deepEqual(viewer.navigation.events, []);
+  assert.equal(getInput(popup), null);
+  assert.ok(findByAria(popup, '复制值 1'));
+  assert.equal(findByAria(popup, '复制值 zzz'), null);
+  assert.equal(viewer.popupCount(), 1);
+});
+
+test('编辑态按 Esc（焦点在保存钮）：取消编辑而不是关弹窗', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  clickAria(viewer, popup, '编辑 x');
+  const save = findByAria(popup, '保存修改');
+  pressPopupKey(popup, 'Escape', save);
+
+  assert.equal(getInput(popup), null);
+  assert.equal(viewer.popupCount(), 1);
+  assert.ok(findByAria(popup, '复制值 1'));
+});
+
+test('还原：清掉所有改动、dirty 计数与 URL 回落', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  clickAria(viewer, popup, '编辑 x');
+  let input = getInput(popup);
+  input.value = '9';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+  clickAria(viewer, popup, '编辑 y');
+  input = getInput(popup);
+  input.value = '8';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+
+  clickAria(viewer, popup, '还原');
+
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-row') && hasClass(el, 'dirty')), 0);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-footer-dirty')), 0);
+  assert.equal(
+    findDescendant(popup, (el) => hasClass(el, 'pv-url-text')).textContent,
+    'https://example.com/p?x=1&y=2'
+  );
+  assert.ok(findByAria(popup, '复制值 1'));
+  assert.ok(findByAria(popup, '复制值 2'));
+});
+
+// ==================== URL 展开 ====================
+
+test('地址展开：aria 与视觉类同步切换', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  const urlText = findDescendant(popup, (el) => hasClass(el, 'pv-url-text'));
+  const chevron = findDescendant(popup, (el) => hasClass(el, 'pv-chevron'));
+
+  const toggle = findByAria(popup, '展开完整地址');
+  toggle.onclick();
+
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(hasClass(urlText, 'expanded'));
+  assert.ok(hasClass(chevron, 'expanded'));
+
+  toggle.onclick();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.ok(!hasClass(urlText, 'expanded'));
+  assert.ok(!hasClass(chevron, 'expanded'));
+});
+
+// ==================== 键盘 ====================
+
+test('↑↓ 在行间移动焦点，落在值按钮上', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  const x = findByAria(popup, '复制值 1');
+  const y = findByAria(popup, '复制值 2');
+
+  x.focus();
+  pressPopupKey(popup, 'ArrowDown', x);
+  assert.equal(y.focused, true);
+
+  pressPopupKey(popup, 'ArrowUp', y);
+  assert.equal(x.focused, true);
+});
+
+test('E 打开当前行的编辑输入', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  const x = findByAria(popup, '复制值 1');
+
+  x.focus();
+  pressPopupKey(popup, 'e', x);
+
+  const input = getInput(popup);
+  assert.ok(input);
+  assert.equal(input.value, '1');
+  assert.equal(input.focused, true);
+});
+
+test('点另一行铅笔：先提交当前草稿，再进入新行', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  clickAria(viewer, popup, '编辑 x');
+  getInput(popup).value = '9';
+  clickAria(viewer, popup, '编辑 y');
+
+  assert.ok(findByAria(popup, '复制值 9'));
+  assert.ok(findByText(popup, '1 处修改'));
+  const input = getInput(popup);
+  assert.ok(input);
+  assert.equal(input.value, '2');
+});
+
+test('关闭丢弃未应用修改，不导航', () => {
+  const viewer = loadScript({ href: 'https://example.com/p?x=1' });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  clickAria(viewer, popup, '编辑 x');
+  const input = getInput(popup);
+  input.value = '9';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+
+  viewer.findCloseButton(popup).onclick();
+
+  assert.equal(viewer.popupCount(), 0);
+  assert.deepEqual(viewer.navigation.events, []);
+});
+
+// ==================== 编码边界 ====================
+
+test('编辑一个参数后，编码的参数边界与加号保持原义', () => {
+  const href = 'https://example.com/p?q=a%26b%3Dc&lang=C%2B%2B&tag=a%23b&percent=%2526';
+  const viewer = loadScript({ href });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  clickAria(viewer, popup, '编辑 lang');
+  const input = getInput(popup);
+  input.value = 'C#';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+  clickAria(viewer, popup, '应用并跳转');
+
+  const nextHref = viewer.navigation.events[0].value;
+  const params = new URLSearchParams(new URL(nextHref).search);
+  assert.equal(params.get('q'), 'a&b=c');
+  assert.equal(params.get('lang'), 'C#');
+  assert.equal(params.get('tag'), 'a#b');
+  assert.equal(params.get('percent'), '%26');
+});
+
+test('编码的 iframe 路由：内部参数可编辑，应用后仍属于 src 参数', () => {
+  const viewer = loadScript({
+    href: 'https://jvs.example.com/#/myiframe?name=demo&src=%2Fpage-design-ui%2F%23%2Flist%2Fuse%3Fid%3Dabc%26jvsAppId%3Dapp1%26lang%3DC%252B%252B%26tag%3Da%2523b',
+  });
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card')), 2);
+  assert.ok(findByText(popup, '/list/use'));
+  assert.ok(findByAria(popup, '编辑 id'));
+
+  clickAria(viewer, popup, '编辑 id');
+  const input = getInput(popup);
+  input.value = 'def&ghi';
+  input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+
+  clickAria(viewer, popup, '应用并跳转');
+
   const nextHref = viewer.navigation.events[0].value;
   const params = new URLSearchParams(new URL(nextHref).hash.split('?')[1]);
   assert.equal(params.get('name'), 'demo');
-  assert.equal(params.get('src'), '/page-design-ui/#/list/use?id=def%26ghi&jvsAppId=app1&lang=C%2B%2B&tag=a%23b');
+  assert.equal(
+    params.get('src'),
+    '/page-design-ui/#/list/use?id=def%26ghi&jvsAppId=app1&lang=C%2B%2B&tag=a%23b'
+  );
   assert.equal(params.has('jvsAppId'), false);
 });

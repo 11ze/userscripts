@@ -1,13 +1,13 @@
 // ==UserScript==
 // @name         查看网址
 // @namespace    https://github.com/11ze
-// @version      0.5.3
-// @description  2026-11-20 点外部关闭不再抢走点击处焦点；2026-11-20 弹窗补 role=dialog、Esc 关闭、焦点入钮与归还；2026-11-11 按 URL 编码层级解析与重建参数，保留嵌套路由编辑，避免编码分隔符与加号改变原义
+// @version      0.6.0
+// @description  2026-12-02 弹窗重设计：顶部居中面板、逐行编辑与未保存状态、多段嵌套树、深色模式、复制完整地址与新图标；2026-11-20 弹窗补 role=dialog、Esc 关闭、焦点入钮与归还；2026-11-11 按 URL 编码层级解析与重建参数，保留嵌套路由编辑，避免编码分隔符与加号改变原义
 // @author       11ze
 // @license      MIT
 // @match        *://*/*
 // @noframes
-// @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJmZWF0aGVyIGZlYXRoZXItc2VhcmNoIj48Y2lyY2xlIGN4PSIxMSIgY3k9IjExIiByPSI4Ij48L2NpcmNsZT48cGF0aCBkPSJtMjEgMjEtNC4zNS00LjM1Ij48L3BhdGg+PC9zdmc+
+// @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiM0ZjQ2ZTUiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMiAxMikgc2NhbGUoMS42NjY3KSI+PHBhdGggZD0iTTEwIDEzYTUgNSAwIDAgMCA3LjU0LjU0bDMtM2E1IDUgMCAwIDAtNy4wNy03LjA3bC0xLjcyIDEuNzEiLz48cGF0aCBkPSJNMTQgMTFhNSA1IDAgMCAwLTcuNTQtLjU0bC0zIDNhNSA1IDAgMCAwIDcuMDcgNy4wN2wxLjcxLTEuNzEiLz48L2c+PC9zdmc+
 // @grant        GM_registerMenuCommand
 // @grant        GM_addStyle
 // ==/UserScript==
@@ -15,351 +15,692 @@
 (function () {
   'use strict';
 
-  // ==================== 样式常量 ====================
-  const ANIM = {
-    slideIn: '11ze-url-viewer-slide-in',
-    slideOut: '11ze-url-viewer-slide-out',
-    duration: 200,
-    timing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+  const FONT_SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif';
+  const FONT_MONO = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace';
+
+  const ICONS = {
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+    close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v1"/>',
+    arrow: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
+    unlink: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/><line x1="4" y1="4" x2="20" y2="20"/>',
   };
 
-  // 方向 C（极简）：毛玻璃面板、黑主色、灰阶 hover——取自 designs/url-viewer 定稿
-  const COLORS = {
-    bg: 'rgba(250, 250, 252, 0.92)',
-    border: 'rgba(0, 0, 0, 0.06)',
-    borderLight: 'rgba(0, 0, 0, 0.06)',
-    textSecondary: '#3f3f46',
-    textMuted: '#71717a',
-    textHost: '#18181b',
-    keyText: '#52525b',
-    valText: '#27272a',
-    keyHoverBg: 'rgba(0, 0, 0, 0.07)',
-    keyHoverFg: '#000000',
-    valHoverBg: 'rgba(0, 0, 0, 0.045)',
-    valHoverFg: '#18181b',
-    accent: '#18181b',
-    accentHover: '#000000',
-    accentSoft: 'rgba(0, 0, 0, 0.05)',
-    inputBg: '#ffffff',
-    success: '#18181b',
-    error: '#dc2626',
+  // ==================== 样式 ====================
+  const FOOTER_BTN_STYLE = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '5px',
+    height: '32px',
+    padding: '0 12px',
+    borderRadius: '8px',
+    fontSize: '11.5px',
+    fontWeight: '600',
+    cursor: 'pointer',
   };
+
+  const STYLES = {
+    popup: {
+      position: 'fixed',
+      top: 'max(16px, 9vh)',
+      left: '0',
+      right: '0',
+      margin: '0 auto',
+      width: 'min(500px, calc(100vw - 32px))',
+      maxHeight: '80vh',
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+      zIndex: '9999',
+      background: 'var(--pv-surface)',
+      border: '1px solid var(--pv-border)',
+      borderRadius: '16px',
+      boxShadow: 'var(--pv-shadow)',
+      color: 'var(--pv-ink)',
+      fontFamily: FONT_SANS,
+      fontSize: '13px',
+      lineHeight: '1.45',
+      textAlign: 'left',
+    },
+    header: { flex: 'none', padding: '14px 14px 10px' },
+    headTop: { display: 'flex', alignItems: 'center', gap: '9px' },
+    titleIcon: {
+      flex: 'none',
+      width: '26px',
+      height: '26px',
+      borderRadius: '8px',
+      background: 'var(--pv-tile-bg)',
+      border: '1px solid var(--pv-tile-border)',
+      boxShadow: 'inset 0 1px 0 var(--pv-tile-highlight)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      color: 'var(--pv-tile-ink)',
+    },
+    title: { flex: '1', margin: '0', fontSize: '13px', fontWeight: '650', letterSpacing: '0.01em' },
+    iconBtn: {
+      flex: 'none',
+      width: '30px',
+      height: '30px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      border: 0,
+      borderRadius: '7px',
+      cursor: 'pointer',
+      padding: '0',
+    },
+    copyBtn: {
+      flex: 'none',
+      width: '28px',
+      height: '28px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      border: 0,
+      borderRadius: '6px',
+      cursor: 'pointer',
+      padding: '0',
+    },
+    urlRow: { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' },
+    urlToggle: {
+      flex: '1 1 auto',
+      minWidth: '0',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '6px',
+      padding: '0',
+      border: 0,
+      background: 'none',
+      color: 'inherit',
+      cursor: 'pointer',
+      textAlign: 'left',
+    },
+    body: { flex: '1 1 auto', minHeight: '0', overflowY: 'auto' },
+    sectionLabel: { padding: '2px 14px 0', display: 'flex', alignItems: 'center', gap: '8px' },
+    sectionText: { fontSize: '10.5px', fontWeight: '650', letterSpacing: '0.08em', color: 'var(--pv-muted)' },
+    hairline: {
+      flex: '1',
+      height: '1px',
+      background: 'linear-gradient(90deg, var(--pv-hairline), transparent)',
+    },
+    rows: { display: 'flex', flexDirection: 'column', gap: '1px', padding: '4px 8px 6px' },
+    cardRows: { display: 'flex', flexDirection: 'column', gap: '1px', padding: '0 8px 2px 5px' },
+    row: { display: 'flex', alignItems: 'center', borderRadius: '8px', padding: '1px 2px' },
+    gutter: { flex: 'none', width: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    dot: { width: '5px', height: '5px', borderRadius: '50%', background: 'var(--pv-dirty-dot)' },
+    key: {
+      padding: '8px',
+      border: 0,
+      borderRadius: '6px',
+      background: 'none',
+      color: 'var(--pv-key)',
+      fontSize: '12.5px',
+      fontWeight: '600',
+      lineHeight: '1.45',
+      textAlign: 'left',
+      cursor: 'pointer',
+      overflowWrap: 'anywhere',
+    },
+    value: {
+      flex: '1 1 auto',
+      minWidth: '0',
+      padding: '8px',
+      border: 0,
+      borderRadius: '6px',
+      background: 'none',
+      color: 'var(--pv-value)',
+      fontFamily: FONT_MONO,
+      fontSize: '12.5px',
+      lineHeight: '1.5',
+      textAlign: 'left',
+      cursor: 'pointer',
+      overflowWrap: 'anywhere',
+    },
+    pencil: {
+      flex: 'none',
+      width: '30px',
+      height: '30px',
+      marginLeft: '2px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      border: 0,
+      borderRadius: '7px',
+      cursor: 'pointer',
+      padding: '0',
+    },
+    input: {
+      flex: '1 1 auto',
+      minWidth: '0',
+      height: '30px',
+      boxSizing: 'border-box',
+      border: '1px solid var(--pv-input-border)',
+      borderRadius: '6px',
+      background: 'var(--pv-input-bg)',
+      color: 'var(--pv-ink)',
+      fontFamily: FONT_MONO,
+      fontSize: '12.5px',
+      padding: '0 8px',
+      outline: 'none',
+      boxShadow: '0 0 0 3px var(--pv-ring)',
+    },
+    miniBtn: {
+      flex: 'none',
+      width: '28px',
+      height: '28px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      border: 0,
+      borderRadius: '6px',
+      cursor: 'pointer',
+      padding: '0',
+    },
+    segHead: { display: 'flex', alignItems: 'baseline', gap: '7px', padding: '8px 8px 3px 0' },
+    segDot: { flex: 'none', width: '6px', height: '6px', borderRadius: '50%', alignSelf: 'center' },
+    host: { fontSize: '12px', fontWeight: '650', color: 'var(--pv-ink)', overflowWrap: 'anywhere' },
+    path: { fontSize: '11.5px', color: 'var(--pv-muted)', overflowWrap: 'anywhere' },
+    chip: {
+      marginLeft: 'auto',
+      flex: 'none',
+      padding: '2px 7px',
+      borderRadius: '999px',
+      background: 'var(--pv-chip-bg)',
+      border: '1px solid var(--pv-chip-border)',
+      fontSize: '10px',
+      lineHeight: '1.4',
+      color: 'var(--pv-muted)',
+    },
+    card: {
+      position: 'relative',
+      marginLeft: '10px',
+      padding: '2px 8px 4px 12px',
+    },
+    cardNode: {
+      position: 'absolute',
+      left: '-8px',
+      top: '9px',
+      width: '14px',
+      height: '14px',
+      boxSizing: 'border-box',
+      borderRadius: '50%',
+      background: 'var(--pv-node-bg)',
+      border: '1px solid var(--pv-rail-1)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      fontFamily: FONT_MONO,
+      fontSize: '9px',
+      lineHeight: '1',
+    },
+    footer: {
+      flex: 'none',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      padding: '10px 14px 11px',
+      borderTop: '1px solid var(--pv-hairline)',
+    },
+    footerDirty: {
+      flex: 'none',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      padding: '9px 10px 10px 14px',
+      borderTop: '1px solid var(--pv-hairline)',
+      background: 'var(--pv-footer-dirty-bg)',
+    },
+    hint: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--pv-muted)' },
+    sep: { color: 'var(--pv-sep)' },
+    kbd: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      minWidth: '18px',
+      height: '18px',
+      boxSizing: 'border-box',
+      padding: '0 4px',
+      border: '1px solid var(--pv-kbd-border)',
+      borderBottomWidth: '2px',
+      borderRadius: '4px',
+      background: 'var(--pv-kbd-bg)',
+      fontFamily: FONT_MONO,
+      fontSize: '9.5px',
+      color: 'var(--pv-kbd-ink)',
+    },
+    dirtyChip: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '6px',
+      height: '24px',
+      padding: '0 9px',
+      borderRadius: '999px',
+      background: 'var(--pv-dirty-bg)',
+      border: '1px solid var(--pv-amber-border)',
+      fontSize: '11px',
+      fontWeight: '600',
+      color: 'var(--pv-dirty-ink)',
+    },
+    ghostBtn: Object.assign({}, FOOTER_BTN_STYLE),
+    primaryBtn: Object.assign({}, FOOTER_BTN_STYLE),
+    empty: { padding: '24px 20px 26px', textAlign: 'center' },
+    emptyTile: {
+      width: '44px',
+      height: '44px',
+      margin: '0 auto 12px',
+      borderRadius: '12px',
+      background: 'var(--pv-empty-tile)',
+      border: '1px solid var(--pv-empty-border)',
+      boxShadow: 'var(--pv-empty-shadow)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      color: 'var(--pv-muted)',
+    },
+    emptyTitle: { fontSize: '13px', fontWeight: '650', color: 'var(--pv-ink)' },
+    emptyDesc: { marginTop: '5px', fontSize: '11.5px', lineHeight: '1.6', color: 'var(--pv-muted)' },
+    toast: {
+      position: 'absolute',
+      left: '50%',
+      bottom: '52px',
+      transform: 'translateX(-50%)',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '6px',
+      padding: '7px 11px',
+      borderRadius: '8px',
+      background: 'var(--pv-toast-bg)',
+      border: '1px solid var(--pv-toast-border)',
+      color: 'var(--pv-toast-fg)',
+      fontSize: '11.5px',
+      fontWeight: '600',
+      whiteSpace: 'nowrap',
+      boxShadow: '0 8px 24px rgba(0, 0, 0, 0.22)',
+      pointerEvents: 'none',
+      zIndex: '1',
+    },
+    toastError: { background: 'var(--pv-error)', color: '#fff', borderColor: 'var(--pv-error)' },
+  };
+
+  GM_addStyle(`
+    .pv-root {
+      --pv-surface: linear-gradient(180deg, #ffffff 0%, #fbfbfc 100%);
+      --pv-ink: #18181b;
+      --pv-secondary: #3f3f46;
+      --pv-muted: #71717a;
+      --pv-key: #52525b;
+      --pv-value: #27272a;
+      --pv-pencil: #8e8e96;
+      --pv-url: #52525b;
+      --pv-border: rgba(9, 9, 11, 0.09);
+      --pv-hairline: rgba(9, 9, 11, 0.07);
+      --pv-soft: #f1f1f4;
+      --pv-row-hover: #f7f7f9;
+      --pv-card-row-hover: #ffffff;
+      --pv-accent: #4f46e5;
+      --pv-focus: #4f46e5;
+      --pv-tile-bg: linear-gradient(180deg, #f2f3ff 0%, #eaecff 100%);
+      --pv-tile-border: rgba(79, 70, 229, 0.16);
+      --pv-tile-ink: #4f46e5;
+      --pv-tile-highlight: #ffffff;
+      --pv-card-1: #f7f7fb;
+      --pv-card-2: #efeff6;
+      --pv-rail-1: #d8dcf2;
+      --pv-rail-2: #c6cbea;
+      --pv-rail-3: #b8bee4;
+      --pv-node-bg: #ffffff;
+      --pv-node-ink-2: #3730a3;
+      --pv-node-ink-3: #312e81;
+      --pv-chip-bg: #ffffff;
+      --pv-chip-border: rgba(9, 9, 11, 0.07);
+      --pv-dirty-bg: rgba(180, 83, 9, 0.06);
+      --pv-dirty-bg-hover: rgba(180, 83, 9, 0.1);
+      --pv-dirty-ink: #92400e;
+      --pv-dirty-dot: #b45309;
+      --pv-amber-border: rgba(180, 83, 9, 0.16);
+      --pv-footer-dirty-bg: rgba(251, 251, 252, 0.92);
+      --pv-btn-bg: #ffffff;
+      --pv-btn-border: rgba(9, 9, 11, 0.12);
+      --pv-primary-bg: #18181b;
+      --pv-primary-fg: #ffffff;
+      --pv-primary-hover: #000000;
+      --pv-toast-bg: #18181b;
+      --pv-toast-fg: #ffffff;
+      --pv-toast-border: rgba(255, 255, 255, 0.12);
+      --pv-error: #dc2626;
+      --pv-kbd-bg: #ffffff;
+      --pv-kbd-border: rgba(9, 9, 11, 0.12);
+      --pv-kbd-ink: #52525b;
+      --pv-sep: #d4d4d8;
+      --pv-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px rgba(9, 9, 11, 0.04), 0 18px 44px -10px rgba(9, 9, 11, 0.22);
+      --pv-dot-root: #18181b;
+      --pv-dot-1: #4f46e5;
+      --pv-dot-2: #4338ca;
+      --pv-dot-3: #3730a3;
+      --pv-halo: #f1f1f4;
+      --pv-halo-acc: rgba(79, 70, 229, 0.14);
+      --pv-input-bg: #ffffff;
+      --pv-input-border: #4f46e5;
+      --pv-ring: rgba(79, 70, 229, 0.14);
+      --pv-empty-tile: linear-gradient(180deg, #f7f7f9 0%, #f1f1f4 100%);
+      --pv-empty-border: rgba(9, 9, 11, 0.07);
+      --pv-empty-shadow: 0 6px 14px -6px rgba(9, 9, 11, 0.18), inset 0 1px 0 #ffffff;
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .pv-root {
+        --pv-surface: linear-gradient(180deg, #1c1c20 0%, #17171a 100%);
+        --pv-ink: #fafafa;
+        --pv-secondary: #d4d4d8;
+        --pv-muted: #a1a1aa;
+        --pv-key: #a1a1aa;
+        --pv-value: #e4e4e7;
+        --pv-pencil: #8e8e96;
+        --pv-url: #a1a1aa;
+        --pv-border: rgba(255, 255, 255, 0.1);
+        --pv-hairline: rgba(255, 255, 255, 0.08);
+        --pv-soft: rgba(255, 255, 255, 0.08);
+        --pv-row-hover: rgba(255, 255, 255, 0.05);
+        --pv-card-row-hover: rgba(255, 255, 255, 0.06);
+        --pv-accent: #818cf8;
+        --pv-focus: #818cf8;
+        --pv-tile-bg: linear-gradient(180deg, rgba(129, 140, 248, 0.18) 0%, rgba(129, 140, 248, 0.1) 100%);
+        --pv-tile-border: rgba(129, 140, 248, 0.24);
+        --pv-tile-ink: #a5b4fc;
+        --pv-tile-highlight: rgba(255, 255, 255, 0.08);
+        --pv-card-1: #1f1f24;
+        --pv-card-2: #24242a;
+        --pv-rail-1: #3a3f5c;
+        --pv-rail-2: #4b5178;
+        --pv-rail-3: #5b6290;
+        --pv-node-bg: #1c1c20;
+        --pv-node-ink-2: #c7d2fe;
+        --pv-node-ink-3: #e0e7ff;
+        --pv-chip-bg: #26262c;
+        --pv-chip-border: rgba(255, 255, 255, 0.08);
+        --pv-dirty-bg: rgba(251, 191, 36, 0.1);
+        --pv-dirty-bg-hover: rgba(251, 191, 36, 0.14);
+        --pv-dirty-ink: #fbbf24;
+        --pv-dirty-dot: #fbbf24;
+        --pv-amber-border: rgba(251, 191, 36, 0.22);
+        --pv-footer-dirty-bg: rgba(23, 23, 26, 0.92);
+        --pv-btn-bg: #222227;
+        --pv-btn-border: rgba(255, 255, 255, 0.12);
+        --pv-primary-bg: #fafafa;
+        --pv-primary-fg: #18181b;
+        --pv-primary-hover: #ffffff;
+        --pv-toast-bg: #fafafa;
+        --pv-toast-fg: #18181b;
+        --pv-toast-border: rgba(0, 0, 0, 0.1);
+        --pv-kbd-bg: #1f1f23;
+        --pv-kbd-border: rgba(255, 255, 255, 0.12);
+        --pv-kbd-ink: #d4d4d8;
+        --pv-sep: #3f3f46;
+        --pv-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.5), 0 24px 60px -12px rgba(0, 0, 0, 0.7);
+        --pv-dot-root: #fafafa;
+        --pv-dot-1: #818cf8;
+        --pv-dot-2: #a5b4fc;
+        --pv-dot-3: #c7d2fe;
+        --pv-halo: rgba(255, 255, 255, 0.08);
+        --pv-halo-acc: rgba(129, 140, 248, 0.18);
+        --pv-input-bg: #1f1f23;
+        --pv-input-border: #818cf8;
+        --pv-ring: rgba(129, 140, 248, 0.18);
+        --pv-empty-tile: #232329;
+        --pv-empty-border: rgba(255, 255, 255, 0.08);
+        --pv-empty-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        color-scheme: dark;
+      }
+    }
+
+    .pv-root,
+    .pv-root * {
+      box-sizing: border-box;
+    }
+
+    .pv-root {
+      font-family: ${FONT_SANS};
+      text-align: left;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .pv-root button,
+    .pv-root input {
+      font-family: inherit;
+    }
+
+    .pv-popup {
+      animation: pv-in 0.18s cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    @keyframes pv-in {
+      from { opacity: 0; transform: translateY(-6px) scale(0.995); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .pv-url-text {
+      display: block;
+      flex: 1 1 auto;
+      min-width: 0;
+      font-family: ${FONT_MONO};
+      font-size: 11.5px;
+      line-height: 1.65;
+      color: var(--pv-url);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: left;
+    }
+
+    .pv-url-text.expanded {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-all;
+      max-height: 92px;
+      overflow-y: auto;
+      text-overflow: clip;
+    }
+
+    .pv-chevron {
+      display: flex;
+      flex: none;
+      color: var(--pv-muted);
+      transition: transform 0.15s ease;
+    }
+
+    .pv-chevron.expanded {
+      transform: rotate(180deg);
+    }
+
+    .pv-icon-btn {
+      background: none;
+      border: 0;
+      color: var(--pv-muted);
+    }
+
+    .pv-icon-btn:hover {
+      background: var(--pv-soft);
+      color: var(--pv-ink);
+    }
+
+    .pv-pencil {
+      color: var(--pv-pencil);
+      background: none;
+    }
+
+    .pv-pencil:hover {
+      background: var(--pv-soft);
+      color: var(--pv-accent);
+    }
+
+    .pv-mini-btn {
+      color: var(--pv-key);
+      background: none;
+    }
+
+    .pv-mini-btn.muted {
+      color: var(--pv-muted);
+    }
+
+    .pv-mini-btn:hover {
+      background: var(--pv-soft);
+    }
+
+    .pv-btn-ghost {
+      background: var(--pv-btn-bg);
+      border: 1px solid var(--pv-btn-border);
+      color: var(--pv-secondary);
+    }
+
+    .pv-btn-ghost:hover {
+      background: var(--pv-row-hover);
+    }
+
+    .pv-btn-primary {
+      background: var(--pv-primary-bg);
+      border: 0;
+      color: var(--pv-primary-fg);
+    }
+
+    .pv-btn-primary:hover {
+      background: var(--pv-primary-hover);
+    }
+
+    .pv-row {
+      transition: background-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .pv-row:not(.editing):hover {
+      background: var(--pv-row-hover);
+      box-shadow: inset 2px 0 0 var(--pv-accent);
+    }
+
+    .pv-card .pv-row:not(.editing):hover {
+      background: var(--pv-card-row-hover);
+    }
+
+    .pv-row.dirty:not(.editing) {
+      background: var(--pv-dirty-bg);
+    }
+
+    .pv-row.dirty:not(.editing):hover {
+      background: var(--pv-dirty-bg-hover);
+      box-shadow: inset 2px 0 0 var(--pv-dirty-dot);
+    }
+
+    .pv-row .pv-dirty-dot {
+      display: none;
+    }
+
+    .pv-row.dirty .pv-dirty-dot {
+      display: block;
+    }
+
+    .pv-key {
+      flex: 0 0 130px;
+    }
+
+    .pv-card .pv-key {
+      flex-basis: 108px;
+    }
+
+    .pv-popup button:focus-visible {
+      outline: 2px solid var(--pv-focus);
+      outline-offset: 2px;
+    }
+
+    .pv-popup .pv-key:focus-visible,
+    .pv-popup .pv-val:focus-visible {
+      outline-offset: -2px;
+    }
+
+    .pv-toast {
+      animation: pv-toast-in 0.16s ease-out;
+    }
+
+    @keyframes pv-toast-in {
+      from { opacity: 0; transform: translate(-50%, 4px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pv-popup,
+      .pv-toast {
+        animation: none;
+      }
+    }
+  `);
 
   // ==================== 工具函数 ====================
   function setStyles(el, styles) {
     Object.assign(el.style, styles);
   }
 
-  function setHover(el, hoverStyles, normalStyles = {}) {
-    const original = {};
-    for (const key of Object.keys(hoverStyles)) {
-      original[key] = el.style[key];
-    }
-    Object.assign(original, normalStyles);
-
-    el.addEventListener('mouseover', () => setStyles(el, hoverStyles));
-    el.addEventListener('mouseout', () => setStyles(el, original));
-  }
-
-  function runExitAnimation(el, callback) {
-    el.style.animation = `${ANIM.slideOut} 0.2s ${ANIM.timing}`;
-    setTimeout(() => {
-      el.remove();
-      callback?.();
-    }, ANIM.duration);
-  }
-
-  function createEl(tag, styles = {}, props = {}) {
+  function createEl(tag, styles, props) {
     const el = document.createElement(tag);
-    setStyles(el, styles);
-    Object.assign(el, props);
+    if (styles) setStyles(el, styles);
+    if (props) Object.assign(el, props);
     return el;
   }
 
-  // ==================== 样式定义 ====================
-  const popupStyles = {
-    position: 'fixed',
-    top: 'calc(50vh - 40%)',
-    left: 'calc(50vw - 260px)',
-    zIndex: '9999',
-    backgroundColor: COLORS.bg,
-    padding: '24px',
-    maxHeight: '80vh',
-    overflowY: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '520px',
-    fontSize: '13.5px',
-    textAlign: 'left',
-    borderRadius: '18px',
-    backdropFilter: 'blur(24px) saturate(1.6)',
-    WebkitBackdropFilter: 'blur(24px) saturate(1.6)',
-    boxShadow: '0 2px 6px rgba(0,0,0,0.06), 0 22px 60px rgba(0,0,0,0.18)',
-    border: `1px solid ${COLORS.borderLight}`,
-  };
+  function createIcon(name, size, strokeWidth) {
+    const wrap = createEl('span', { display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' });
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + strokeWidth + '" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
+    return wrap;
+  }
 
-  const fullUrlStyles = {
-    overflowWrap: 'break-word',
-    wordBreak: 'break-all',
-    maxHeight: '96px',
-    overflowY: 'auto',
-    padding: '6px 0 0',
-    backgroundColor: 'transparent',
-    border: 'none',
-    fontSize: '12.5px',
-    lineHeight: '1.65',
-    color: COLORS.textSecondary,
-    fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace',
-    marginBottom: '0',
-  };
-
-  const fullUrlLabelStyles = {
-    fontSize: '11px',
-    fontWeight: '600',
-    letterSpacing: '0.08em',
-    color: COLORS.textMuted,
-    marginBottom: '7px',
-  };
-
-  const separatorStyles = {
-    height: '1px',
-    backgroundColor: COLORS.border,
-    margin: '14px 0',
-    width: '100%',
-  };
-
-  const hostSegHeadStyles = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '9px',
-    marginBottom: '10px',
-    padding: '2px 2px 0',
-    backgroundColor: 'transparent',
-  };
-
-  const hostSpanStyles = {
-    fontSize: '14px',
-    fontWeight: '600',
-    color: COLORS.textHost,
-    overflowWrap: 'anywhere',
-  };
-
-  const segNoStyles = {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '19px',
-    height: '19px',
-    flex: 'none',
-    borderRadius: '50%',
-    backgroundColor: COLORS.bg,
-    border: `1px solid ${COLORS.borderLight}`,
-    color: COLORS.textMuted,
-    fontSize: '11px',
-    fontWeight: '600',
-  };
-
-  const rowsStyles = {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '2px',
-    padding: '4px',
-    margin: '-4px',
-  };
-
-  const rowStyles = {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 38%) minmax(0, 1fr)',
-    alignItems: 'baseline',
-    padding: '3px 6px',
-  };
-
-  const keyCellStyles = {
-    position: 'relative',
-    padding: '8px 10px',
-    borderRadius: '7px',
-    cursor: 'pointer',
-    overflowWrap: 'anywhere',
-    transition: 'background-color 0.15s ease, color 0.15s ease',
-  };
-
-  const valCellStyles = {
-    ...keyCellStyles,
-    fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace',
-    fontSize: '12.5px',
-    lineHeight: '1.55',
-  };
-
-  const valueSpanStyles = {
-    display: 'block',
-    position: 'relative',
-    overflowWrap: 'anywhere',
-  };
-
-  const hintStyles = {
-    position: 'absolute',
-    right: '6px',
-    top: '50%',
-    transform: 'translateY(-50%)',
-    fontSize: '11px',
-    fontWeight: '600',
-    color: COLORS.textMuted,
-    backgroundColor: 'transparent',
-    border: 'none',
-    borderRadius: '6px',
-    padding: '2px 4px',
-    pointerEvents: 'none',
-    whiteSpace: 'nowrap',
-  };
-
-  const valueInputStyles = {
-    width: '100%',
-    border: `1px solid ${COLORS.border}`,
-    borderRadius: '7px',
-    padding: '6px 10px',
-    fontSize: '12.5px',
-    fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace',
-    color: COLORS.valText,
-    backgroundColor: COLORS.inputBg,
-    outline: 'none',
-    cursor: 'text',
-    transition: 'border-color 0.15s ease',
-    boxSizing: 'border-box',
-  };
-
-  // 分段式底栏：胶囊底由 bar 提供，两组按钮共用
-  const buttonBarStyles = {
-    display: 'flex',
-    gap: '4px',
-    marginTop: '20px',
-    width: '100%',
-    backgroundColor: COLORS.accentSoft,
-    padding: '4px',
-    borderRadius: '999px',
-    boxSizing: 'border-box',
-  };
-
-  const modeGroupStyles = {
-    gap: '4px',
-    width: '100%',
-  };
-
-  const primaryButtonStyles = {
-    padding: '12px 16px',
-    cursor: 'pointer',
-    fontSize: '13px',
-    background: COLORS.accent,
-    border: 'none',
-    borderRadius: '999px',
-    color: '#ffffff',
-    fontWeight: '600',
-    transition: 'all 0.2s ease',
-    height: '40px',
-    flex: '1',
-  };
-
-  const closeButtonStyles = {
-    padding: '12px 16px',
-    cursor: 'pointer',
-    fontSize: '13px',
-    background: 'transparent',
-    border: 'none',
-    borderRadius: '999px',
-    color: COLORS.textSecondary,
-    fontWeight: '600',
-    transition: 'all 0.2s ease',
-    height: '40px',
-    flex: '1',
-  };
-
-  let toastZIndex = 10000;
-
-  const toastStyles = {
-    position: 'fixed',
-    padding: '9px 15px',
-    borderRadius: '8px',
-    fontSize: '12.5px',
-    fontWeight: '600',
-    color: '#ffffff',
-    boxShadow: '0 6px 20px rgba(0,0,0,0.18)',
-    pointerEvents: 'none',
-    whiteSpace: 'nowrap',
-  };
-
-  // ==================== 动画样式 ====================
-  // 键/值 hover 分离与复制提示显隐走 CSS：查看态才出 hover 底色（编辑态输入框
-  // 占位后仍会触发 :hover，用 .editing 门控关掉），提示随单元格 hover 显隐
-  GM_addStyle(`
-    .pv-key-cell {
-      color: ${COLORS.keyText};
-      font-weight: 600;
-      font-size: 13px;
-    }
-
-    .pv-val-cell {
-      color: ${COLORS.valText};
-    }
-
-    .popup:not(.editing) .pv-key-cell:hover {
-      background-color: ${COLORS.keyHoverBg};
-      color: ${COLORS.keyHoverFg};
-    }
-
-    .popup:not(.editing) .pv-val-cell:hover {
-      background-color: ${COLORS.valHoverBg};
-      color: ${COLORS.valHoverFg};
-    }
-
-    .pv-copy {
-      opacity: 0;
-      transition: opacity 0.15s ease;
-    }
-
-    .pv-key-cell:hover .pv-copy,
-    .pv-val-cell:hover .pv-copy {
-      opacity: 1;
-    }
-
-    input.param-input:focus {
-      border-color: ${COLORS.accent};
-    }
-
-    @keyframes ${ANIM.slideIn} {
-      from {
-        opacity: 0;
-        transform: translateY(-20px) scale(0.98);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
+  function text(value, styles) {
+    const props = { textContent: value };
+    const clean = {};
+    if (styles) {
+      for (const key of Object.keys(styles)) {
+        if (key === 'className') props.className = styles[key];
+        else clean[key] = styles[key];
       }
     }
+    return createEl('span', clean, props);
+  }
 
-    @keyframes ${ANIM.slideOut} {
-      from {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-      to {
-        opacity: 0;
-        transform: translateY(20px) scale(0.98);
-      }
-    }
-  `);
+  function kbd(value) {
+    return createEl('kbd', STYLES.kbd, { textContent: value });
+  }
 
-  // ==================== 复制功能 ====================
-  function copyTextToClipboard(text) {
-    if (navigator.clipboard?.writeText) {
-      return navigator.clipboard.writeText(text);
+  function sep(value) {
+    return createEl('span', STYLES.sep, { textContent: value });
+  }
+
+  function mono(value) {
+    return createEl('span', { fontFamily: FONT_MONO, color: 'var(--pv-key)' }, { textContent: value });
+  }
+
+  function decodeSafe(value) {
+    try {
+      return decodeURIComponent(value);
+    } catch (err) {
+      return value;
     }
-    const textArea = document.createElement('textarea');
-    textArea.value = text;
-    textArea.style.position = 'fixed';
-    textArea.style.opacity = '0';
-    textArea.style.pointerEvents = 'none';
-    document.body.appendChild(textArea);
-    textArea.focus();
-    textArea.select();
+  }
+
+  // ==================== 复制与提示 ====================
+  function copyTextToClipboard(value) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(value);
+    }
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    area.style.pointerEvents = 'none';
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
     try {
       return document.execCommand('copy')
         ? Promise.resolve()
@@ -367,36 +708,48 @@
     } catch (err) {
       return Promise.reject(err);
     } finally {
-      document.body.removeChild(textArea);
+      area.remove();
     }
   }
 
-  function showToast(message, type, x, y) {
-    const toast = createEl('div', toastStyles);
-    toast.textContent = message;
-    toast.style.background = type === 'success' ? COLORS.success : COLORS.error;
-    toast.style.left = `${x + 16}px`;
-    toast.style.top = `${y + 16}px`;
-    toast.style.zIndex = String(toastZIndex++);  // 递增 z-index 避免覆盖
-    toast.style.animation = `${ANIM.slideIn} 0.2s ${ANIM.timing}`;
-
-    document.body.appendChild(toast);
-
-    setTimeout(() => {
-      runExitAnimation(toast);
-    }, 1000);
+  function showToast(message, isError) {
+    if (!activePopup || !session) return;
+    if (session.toastTimer) {
+      clearTimeout(session.toastTimer);
+      session.toastTimer = null;
+    }
+    if (session.toastEl) {
+      session.toastEl.remove();
+      session.toastEl = null;
+    }
+    const toast = createEl('div', isError ? Object.assign({}, STYLES.toast, STYLES.toastError) : STYLES.toast, {
+      className: 'pv-toast',
+    });
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    toast.appendChild(createIcon(isError ? 'close' : 'check', 12, isError ? 1.9 : 2.6));
+    toast.appendChild(text(message));
+    activePopup.appendChild(toast);
+    session.toastEl = toast;
+    session.toastTimer = setTimeout(function () {
+      toast.remove();
+      if (session && session.toastEl === toast) session.toastEl = null;
+      if (session) session.toastTimer = null;
+    }, 1500);
   }
 
-  function copyToClipboard(text, x, y) {
-    copyTextToClipboard(text)
-      .then(() => showToast('✓ 已复制', 'success', x, y))
-      .catch((err) => {
-        console.error('复制失败:', err);
-        showToast('✗ 复制失败', 'error', x, y);
-      });
+  function copy(value, message) {
+    copyTextToClipboard(value).then(
+      function () {
+        showToast(message);
+      },
+      function () {
+        showToast('复制失败', true);
+      }
+    );
   }
 
-  // ==================== URL 解析 ====================
+  // ==================== URL 解析与重建 ====================
   /**
    * 把 URL 拆成 host 段列表，每段携带自己的查询参数
    * 段内取第一个 ? 之后的全部作为查询串，参数值里的 ? 不截断
@@ -467,110 +820,525 @@
   }
 
   function serializeSegments(segments) {
-    return segments.map((segment) => {
+    return segments.map(function (segment) {
       const query = serializeParams(segment.params);
       return segment.host + (query ? '?' + query : '');
     }).join('#');
   }
 
-  // ==================== DOM 创建函数 ====================
-  function createSeparator() {
-    return createEl('div', separatorStyles);
+  /**
+   * 段头展示：把绝对 URL 拆成 host + path；相对路由没有可拆的 host，原样展示。
+   */
+  function splitHostPath(host) {
+    if (typeof host !== 'string' || !host) return { host: host || '', path: '' };
+    if (/^(https?:)?\/\//i.test(host)) {
+      try {
+        const url = new URL(host, 'https://placeholder.invalid');
+        return {
+          host: url.host,
+          path: url.pathname === '/' ? '' : url.pathname,
+        };
+      } catch (err) {
+        return { host: host, path: '' };
+      }
+    }
+    return { host: host, path: '' };
   }
 
-  function createHostDiv(host, level = 0, badgeIndex = null) {
-    const hostDiv = createEl('div', hostSegHeadStyles);
-    hostDiv.style.marginLeft = `${level * 20}px`;
+  // ==================== 会话 ====================
+  let activePopup = null;
+  let outsideClickHandler = null;
+  let previousFocus = null;
+  let session = null;
 
-    if (badgeIndex !== null) {
-      hostDiv.appendChild(createEl('span', segNoStyles, {
-        textContent: String(badgeIndex + 1),
-        className: 'pv-seg-no',
-      }));
+  function hasParams() {
+    return Boolean(session && session.segments.some(function (segment) {
+      return segment.params.length > 0;
+    }));
+  }
+
+  function isEmptyState() {
+    return Boolean(session) && !hasParams() && session.segments.length <= 1;
+  }
+
+  function isDirty(binding) {
+    return binding.param.value !== binding.original;
+  }
+
+  function dirtyCount() {
+    if (!session) return 0;
+    return session.bindings.filter(isDirty).length;
+  }
+
+  function hasDirty() {
+    return dirtyCount() > 0;
+  }
+
+  function currentUrl() {
+    return hasDirty() ? buildUrl(session.baseUrl, session.segments) : session.baseUrl;
+  }
+
+  function displayUrl() {
+    return decodeSafe(currentUrl());
+  }
+
+  function updateUrl() {
+    if (!session || !session.urlTextEl) return;
+    session.urlTextEl.textContent = displayUrl();
+  }
+
+  function toggleUrl() {
+    if (!session) return;
+    session.expanded = !session.expanded;
+    session.urlTextEl.classList.toggle('expanded', session.expanded);
+    session.chevronEl.classList.toggle('expanded', session.expanded);
+    session.urlToggle.setAttribute('aria-expanded', session.expanded ? 'true' : 'false');
+    session.urlToggle.setAttribute('aria-label', session.expanded ? '收起完整地址' : '展开完整地址');
+    session.urlToggle.title = session.expanded ? '收起完整地址' : '展开完整地址';
+  }
+
+  function copyUrl() {
+    copy(currentUrl(), '已复制地址');
+  }
+
+  // ==================== 行绑定与编辑 ====================
+  function updateRow(binding) {
+    const dirty = isDirty(binding);
+    binding.row.classList.toggle('dirty', dirty);
+    if (binding.valueBtn) {
+      binding.valueBtn.textContent = binding.param.value;
+      binding.valueBtn.setAttribute('aria-label', '复制值 ' + binding.param.value);
+    }
+  }
+
+  function finishEdit(keepValue) {
+    const binding = session.editing;
+    if (!binding) return;
+    if (keepValue) binding.param.value = binding.input.value;
+    binding.input.replaceWith(binding.valueBtn);
+    if (binding.checkBtn) {
+      binding.checkBtn.remove();
+      binding.checkBtn = null;
+    }
+    if (binding.cancelBtn) {
+      binding.cancelBtn.remove();
+      binding.cancelBtn = null;
+    }
+    binding.pencil.style.display = '';
+    binding.row.classList.remove('editing');
+    binding.input = null;
+    session.editing = null;
+    updateRow(binding);
+    binding.valueBtn.focus();
+  }
+
+  function commitEdit() {
+    if (!session || !session.editing) return;
+    finishEdit(true);
+    updateUrl();
+    updateFooter();
+  }
+
+  function cancelEdit() {
+    if (!session || !session.editing) return;
+    finishEdit(false);
+    updateUrl();
+  }
+
+  function beginEdit(binding) {
+    if (!session || !binding || session.editing === binding) return;
+    if (session.editing) commitEdit();
+    session.editing = binding;
+    binding.row.classList.add('editing');
+
+    const input = createEl('input', STYLES.input, { type: 'text', value: binding.param.value });
+    input.setAttribute('aria-label', '编辑 ' + binding.param.key);
+    input.onkeydown = function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commitEdit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        if (event.stopPropagation) event.stopPropagation();
+        cancelEdit();
+      }
+    };
+    binding.input = input;
+    binding.valueBtn.replaceWith(input);
+    binding.pencil.style.display = 'none';
+
+    const check = createEl('button', STYLES.miniBtn, { type: 'button', className: 'pv-mini-btn' });
+    check.setAttribute('aria-label', '保存修改');
+    check.title = '保存（Enter）';
+    check.appendChild(createIcon('check', 14, 2));
+    check.onclick = commitEdit;
+
+    const cancel = createEl('button', STYLES.miniBtn, { type: 'button', className: 'pv-mini-btn muted' });
+    cancel.setAttribute('aria-label', '取消修改');
+    cancel.title = '取消（Esc）';
+    cancel.appendChild(createIcon('close', 14, 1.8));
+    cancel.onclick = cancelEdit;
+
+    binding.checkBtn = check;
+    binding.cancelBtn = cancel;
+    binding.row.appendChild(check);
+    binding.row.appendChild(cancel);
+
+    input.focus();
+    if (input.select) input.select();
+  }
+
+  function findBinding(target) {
+    if (!session) return null;
+    for (const binding of session.bindings) {
+      if (binding.keyBtn === target || binding.valueBtn === target || binding.pencil === target) return binding;
+    }
+    return null;
+  }
+
+  function handlePopupKeydown(event) {
+    if (!session || !activePopup) return;
+    const target = event.target;
+
+    if (event.key === 'Escape' && session.editing) {
+      event.preventDefault();
+      if (event.stopPropagation) event.stopPropagation();
+      cancelEdit();
+      return;
     }
 
-    const hostSpan = createEl('span', hostSpanStyles);
-    hostSpan.textContent = host;
-    hostDiv.appendChild(hostSpan);
+    if (target && target.tagName && target.tagName.toLowerCase() === 'input') return;
 
-    return hostDiv;
+    const binding = findBinding(target);
+    if (!binding) return;
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const index = session.bindings.indexOf(binding);
+      const total = session.bindings.length;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = session.bindings[(index + step + total) % total];
+      next.valueBtn.focus();
+      return;
+    }
+
+    if ((event.key === 'e' || event.key === 'E') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      beginEdit(binding);
+    }
   }
 
-  // 值提示挂在值 span 内部：编辑模式 replaceWith(input) 连带移除，
-  // 取消重建 span 时一并恢复——提示没有残留盖住输入框的路径
-  function createValueSpan(param) {
-    const span = createEl('span', valueSpanStyles, { textContent: param.value });
-    span.appendChild(createEl('span', hintStyles, { textContent: '复制值', className: 'pv-copy' }));
-    return span;
+  // ==================== 渲染 ====================
+  function createSectionLabel(label) {
+    const row = createEl('div', STYLES.sectionLabel, { className: 'pv-section' });
+    row.appendChild(text(label, Object.assign({}, STYLES.sectionText, { className: 'pv-section-text' })));
+    row.appendChild(createEl('span', Object.assign({}, STYLES.hairline, { className: 'pv-hairline' })));
+    return row;
   }
 
-  function addParamRow(rows, param) {
-    const row = createEl('div', rowStyles, { className: 'pv-row' });
+  function createSegmentHeader(segment, level) {
+    const head = createEl('div', STYLES.segHead, { className: 'pv-seg-head' });
+    const dot = createEl('span', STYLES.segDot, { className: 'pv-seg-dot' });
+    dot.style.background = level === 0 ? 'var(--pv-dot-root)' : 'var(--pv-dot-' + Math.min(level, 3) + ')';
+    dot.style.boxShadow = '0 0 0 3px ' + (level === 0 ? 'var(--pv-halo)' : 'var(--pv-halo-acc)');
+    head.appendChild(dot);
 
-    // 参数名单元格：hover 底色/前景色与提示显隐由 .pv-key-cell CSS 接管
-    const keyCell = createEl('div', keyCellStyles, {
-      className: 'pv-cell pv-key-cell',
-      title: '点击复制参数名',
+    const parts = splitHostPath(segment.host);
+    head.appendChild(text(parts.host, Object.assign({}, STYLES.host, { className: 'pv-host' })));
+    if (parts.path) head.appendChild(text(parts.path, Object.assign({}, STYLES.path, { className: 'pv-path' })));
+    head.appendChild(text(
+      segment.params.length ? segment.params.length + ' 个参数' : '无参数',
+      Object.assign({}, STYLES.chip, { className: 'pv-chip' })
+    ));
+    return head;
+  }
+
+  function createCard(level) {
+    const depth = Math.min(level, 3);
+    const card = createEl('div', Object.assign({}, STYLES.card, {
+      marginTop: level === 1 ? '2px' : '4px',
+      borderLeft: '2px solid var(--pv-rail-' + depth + ')',
+      borderRadius: depth === 1 ? '10px' : depth === 2 ? '9px' : '8px',
+      background: depth === 3 ? 'var(--pv-card-2)' : 'var(--pv-card-' + depth + ')',
+    }), { className: 'pv-card pv-depth-' + depth });
+
+    const node = createEl('span', STYLES.cardNode, { className: 'pv-card-node', textContent: '#' });
+    node.setAttribute('aria-hidden', 'true');
+    node.style.borderColor = 'var(--pv-rail-' + depth + ')';
+    node.style.color = depth === 1 ? 'var(--pv-accent)' : 'var(--pv-node-ink-' + depth + ')';
+    card.appendChild(node);
+    return card;
+  }
+
+  function renderSegmentContent(container, segment, level) {
+    container.appendChild(createSegmentHeader(segment, level));
+    if (segment.params.length === 0) return;
+    const isRoot = level === 0;
+    const rows = createEl('div', isRoot ? STYLES.rows : STYLES.cardRows, {
+      className: isRoot ? 'pv-rows' : 'pv-card-rows',
     });
-    keyCell.appendChild(createEl('span', {}, { textContent: param.key }));
-    keyCell.appendChild(createEl('span', hintStyles, { textContent: '复制键名', className: 'pv-copy' }));
-    keyCell.onclick = (e) => copyToClipboard(param.key, e.clientX, e.clientY);
+    container.appendChild(rows);
+    for (const param of segment.params) createRow(rows, param, level);
+  }
 
-    // 参数值单元格
-    const valCell = createEl('div', valCellStyles, {
-      className: 'pv-cell pv-val-cell',
-      title: '点击复制参数值',
+  function createChainCard(segments, level) {
+    const card = createCard(level);
+    renderSegmentContent(card, segments[0], level);
+
+    if (segments.length > 1) {
+      card.appendChild(createChainCard(segments.slice(1), level + 1));
+    }
+    return card;
+  }
+
+  function createRow(container, param, level) {
+    const row = createEl('div', STYLES.row, { className: 'pv-row' });
+    const gutter = createEl('span', STYLES.gutter);
+    gutter.appendChild(createEl('span', STYLES.dot, { className: 'pv-dirty-dot' }));
+    row.appendChild(gutter);
+
+    const keyBtn = createEl('button', STYLES.key, { type: 'button', className: 'pv-key', textContent: param.key });
+    keyBtn.setAttribute('aria-label', '复制键名 ' + param.key);
+    keyBtn.title = '复制键名';
+    keyBtn.onclick = function () {
+      copy(param.key, '已复制键名');
+    };
+
+    const valueBtn = createEl('button', STYLES.value, { type: 'button', className: 'pv-val', textContent: param.value });
+    valueBtn.setAttribute('aria-label', '复制值 ' + param.value);
+    valueBtn.title = '复制值';
+    valueBtn.onclick = function () {
+      copy(param.value, '已复制值');
+    };
+
+    const pencil = createEl('button', STYLES.pencil, { type: 'button', className: 'pv-pencil' });
+    pencil.setAttribute('aria-label', '编辑 ' + param.key);
+    pencil.title = '编辑值';
+    pencil.appendChild(createIcon('pencil', 14, 1.7));
+
+    row.appendChild(keyBtn);
+    row.appendChild(valueBtn);
+    row.appendChild(pencil);
+
+    const binding = {
+      param: param,
+      row: row,
+      keyBtn: keyBtn,
+      valueBtn: valueBtn,
+      pencil: pencil,
+      input: null,
+      checkBtn: null,
+      cancelBtn: null,
+      original: param.value,
+    };
+    session.bindings.push(binding);
+    pencil.onclick = function () {
+      beginEdit(binding);
+    };
+    container.appendChild(row);
+
+    if (param.hashSegments && param.hashSegments.length > 0) {
+      container.appendChild(createChainCard(param.hashSegments, level + 1));
+    }
+
+    return binding;
+  }
+
+  function renderEmpty(body) {
+    const wrap = createEl('div', STYLES.empty, { className: 'pv-empty' });
+    const tile = createEl('div', STYLES.emptyTile, { className: 'pv-empty-tile' });
+    tile.setAttribute('aria-hidden', 'true');
+    tile.appendChild(createIcon('unlink', 20, 1.7));
+    wrap.appendChild(tile);
+    wrap.appendChild(text('这个地址没有查询参数', Object.assign({}, STYLES.emptyTitle, { className: 'pv-empty-title' })));
+
+    const desc = createEl('div', STYLES.emptyDesc, { className: 'pv-empty-desc' });
+    desc.appendChild(text('地址中不含 '));
+    desc.appendChild(mono('?'));
+    desc.appendChild(text(' 参数或 '));
+    desc.appendChild(mono('#'));
+    desc.appendChild(text(' 路由段'));
+    wrap.appendChild(desc);
+    body.appendChild(wrap);
+  }
+
+  function renderBody(body) {
+    if (isEmptyState()) {
+      renderEmpty(body);
+      return;
+    }
+
+    if (session.segments.length === 1) {
+      body.appendChild(createSectionLabel('查询参数'));
+      const rows = createEl('div', STYLES.rows, { className: 'pv-rows' });
+      body.appendChild(rows);
+      for (const param of session.segments[0].params) createRow(rows, param, 0);
+      return;
+    }
+
+    body.appendChild(createSectionLabel('路由与参数'));
+    const rootWrap = createEl('div', { paddingLeft: '10px' }, { className: 'pv-root-seg' });
+    body.appendChild(rootWrap);
+    renderSegmentContent(rootWrap, session.segments[0], 0);
+    body.appendChild(createChainCard(session.segments.slice(1), 1));
+  }
+
+  function buildHintFooter() {
+    const footer = createEl('footer', Object.assign({}, STYLES.footer, { justifyContent: 'space-between' }), { className: 'pv-footer' });
+    const left = createEl('span', STYLES.hint, { className: 'pv-hint' });
+    const right = createEl('span', STYLES.hint, { className: 'pv-hint' });
+
+    if (isEmptyState()) {
+      left.appendChild(kbd('Ctrl'));
+      left.appendChild(sep('+'));
+      left.appendChild(kbd('U'));
+      left.appendChild(text('开关'));
+    } else if (session.segments.length > 1) {
+      left.appendChild(text('按 # 逐级缩进'));
+      left.appendChild(sep('·'));
+      left.appendChild(text('单击复制'));
+    } else {
+      left.appendChild(text('单击复制'));
+      left.appendChild(sep('·'));
+      left.appendChild(kbd('E'));
+      left.appendChild(text('编辑'));
+    }
+
+    right.appendChild(kbd('Esc'));
+    right.appendChild(text('关闭'));
+    footer.appendChild(left);
+    footer.appendChild(right);
+    return footer;
+  }
+
+  function buildDirtyFooter(count) {
+    const footer = createEl('footer', STYLES.footerDirty, { className: 'pv-footer pv-footer-dirty' });
+    const chip = createEl('span', STYLES.dirtyChip, { className: 'pv-dirty-chip' });
+    chip.appendChild(createEl('span', STYLES.dot));
+    chip.appendChild(text(count + ' 处修改'));
+    footer.appendChild(chip);
+    footer.appendChild(createEl('span', { flex: '1' }));
+
+    const revert = createEl('button', STYLES.ghostBtn, { type: 'button', className: 'pv-btn-ghost' });
+    revert.setAttribute('aria-label', '还原');
+    revert.title = '还原';
+    revert.appendChild(createIcon('undo', 13, 1.8));
+    revert.appendChild(text('还原'));
+    revert.onclick = revertAll;
+
+    const apply = createEl('button', STYLES.primaryBtn, { type: 'button', className: 'pv-btn-primary' });
+    apply.setAttribute('aria-label', '应用并跳转');
+    apply.title = '应用并跳转';
+    apply.appendChild(text('应用并跳转'));
+    apply.appendChild(createIcon('arrow', 13, 1.8));
+    apply.onclick = applyChanges;
+
+    footer.appendChild(revert);
+    footer.appendChild(apply);
+    return footer;
+  }
+
+  function buildFooterElement() {
+    const count = dirtyCount();
+    return count > 0 ? buildDirtyFooter(count) : buildHintFooter();
+  }
+
+  function updateFooter() {
+    if (!session || !session.footer) return;
+    const old = session.footer;
+    const next = buildFooterElement();
+    if (old.parentElement) old.replaceWith(next);
+    else if (activePopup) activePopup.appendChild(next);
+    session.footer = next;
+  }
+
+  function revertAll() {
+    if (!session) return;
+    if (session.editing) cancelEdit();
+    for (const binding of session.bindings) {
+      binding.param.value = binding.original;
+      updateRow(binding);
+    }
+    updateUrl();
+    updateFooter();
+  }
+
+  function applyChanges() {
+    if (!session) return;
+    if (session.editing) commitEdit();
+    const nextUrl = buildUrl(session.baseUrl, session.segments);
+    const reloadAfter = shouldReloadAfterNavigate(window.location.href, nextUrl);
+    window.location.href = nextUrl;
+    if (reloadAfter) window.location.reload();
+  }
+
+  function createHeader() {
+    const header = createEl('header', STYLES.header, { className: 'pv-header' });
+    const top = createEl('div', STYLES.headTop);
+
+    const tile = createEl('span', STYLES.titleIcon, { className: 'pv-title-icon' });
+    tile.appendChild(createIcon('link', 14, 1.8));
+    top.appendChild(tile);
+    top.appendChild(createEl('h2', STYLES.title, { className: 'pv-title', textContent: '网址参数' }));
+
+    const closeBtn = createEl('button', STYLES.iconBtn, { type: 'button', className: 'pv-icon-btn' });
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.title = '关闭';
+    closeBtn.appendChild(createIcon('close', 16, 1.9));
+    closeBtn.onclick = function () {
+      closeViewer();
+    };
+    top.appendChild(closeBtn);
+
+    const urlRow = createEl('div', STYLES.urlRow, { className: 'pv-url-row' });
+    const toggle = createEl('button', STYLES.urlToggle, { type: 'button' });
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', '展开完整地址');
+    toggle.title = '展开完整地址';
+
+    const urlText = createEl('span', null, { className: 'pv-url-text', textContent: displayUrl() });
+    const chevron = createEl('span', null, { className: 'pv-chevron' });
+    chevron.appendChild(createIcon('chevron', 14, 1.8));
+    toggle.appendChild(urlText);
+    toggle.appendChild(chevron);
+    toggle.onclick = toggleUrl;
+
+    const copyBtn = createEl('button', STYLES.copyBtn, { type: 'button', className: 'pv-icon-btn' });
+    copyBtn.setAttribute('aria-label', '复制完整地址');
+    copyBtn.title = '复制完整地址';
+    copyBtn.appendChild(createIcon('copy', 15, 1.8));
+    copyBtn.onclick = copyUrl;
+
+    urlRow.appendChild(toggle);
+    urlRow.appendChild(copyBtn);
+    header.appendChild(top);
+    header.appendChild(urlRow);
+
+    session.urlTextEl = urlText;
+    session.chevronEl = chevron;
+    session.urlToggle = toggle;
+    session.closeBtn = closeBtn;
+    if (isEmptyState()) header.style.borderBottom = '1px solid var(--pv-hairline)';
+    return header;
+  }
+
+  function createPopup() {
+    const popup = createEl('section', STYLES.popup, {
+      id: '11ze-url-reader-popup',
+      className: 'popup url-reader-popup pv-popup pv-root',
     });
-    const valueSpan = createValueSpan(param);
-    valCell.appendChild(valueSpan);
-    valCell.onclick = (e) => copyToClipboard(param.value, e.clientX, e.clientY);
+    popup.setAttribute('role', 'dialog');
+    popup.setAttribute('aria-label', '网址参数');
 
-    row.appendChild(keyCell);
-    row.appendChild(valCell);
-    rows.appendChild(row);
+    popup.appendChild(createHeader());
+    const body = createEl('div', STYLES.body, { className: 'pv-body' });
+    popup.appendChild(body);
+    renderBody(body);
 
-    return { cell: valCell, span: valueSpan, param: param, input: null };
-  }
-
-  // ==================== 模式切换 ====================
-  function switchToEditMode(bindings, bar, popup) {
-    popup.classList.add('editing');
-
-    for (const binding of bindings) {
-      const input = createEl('input', valueInputStyles, {
-        value: binding.param.value,
-        className: 'param-input',
-      });
-
-      binding.cell.onclick = null;
-      binding.cell.style.cursor = 'text';
-      binding.span.replaceWith(input);
-      binding.input = input;
-    }
-
-    // 切换按钮: 隐藏查看模式按钮，显示编辑模式按钮
-    bar.querySelector('.view-mode').style.display = 'none';
-    bar.querySelector('.edit-mode').style.display = 'flex';
-  }
-
-  function switchToViewMode(bindings, bar, popup) {
-    popup.classList.remove('editing');
-
-    // 编辑值只在点「确定」时采纳，取消直接按模型重渲染
-    for (const binding of bindings) {
-      const span = createValueSpan(binding.param);
-
-      binding.cell.onclick = (e) => copyToClipboard(binding.param.value, e.clientX, e.clientY);
-      binding.cell.style.cursor = 'pointer';
-
-      binding.input.replaceWith(span);
-      binding.span = span;
-      binding.input = null;
-    }
-
-    // 切换按钮
-    bar.querySelector('.edit-mode').style.display = 'none';
-    bar.querySelector('.view-mode').style.display = 'flex';
+    const footer = buildFooterElement();
+    session.footer = footer;
+    popup.appendChild(footer);
+    return popup;
   }
 
   // ==================== 导航决策 ====================
@@ -586,90 +1354,27 @@
       && current.search === next.search;
   }
 
-  // ==================== 底部按钮栏 ====================
-  function createBottomBar(popup, session) {
-    const bar = createEl('div', buttonBarStyles);
-    const hasParams = session.segments.some((segment) => segment.params.length > 0);
-
-    // 查看模式按钮组
-    const viewModeGroup = createEl('div', { ...modeGroupStyles, display: 'flex' });
-    viewModeGroup.classList.add('view-mode');
-
-    const closeButton = createEl('button', closeButtonStyles, {
-      textContent: '关闭（Ctrl + U）',
-      className: 'pv-close',
-    });
-    closeButton.onclick = () => closeViewer();
-    setHover(closeButton, { background: COLORS.accentSoft });
-
-    if (hasParams) {
-      const editButton = createEl('button', primaryButtonStyles, { textContent: '编辑' });
-      editButton.onclick = () => switchToEditMode(session.bindings, bar, popup);
-      setHover(editButton, { background: COLORS.accentHover }, { background: COLORS.accent });
-      viewModeGroup.appendChild(editButton);
-    }
-
-    viewModeGroup.appendChild(closeButton);
-
-    // 编辑模式按钮组
-    const editModeGroup = createEl('div', { ...modeGroupStyles, display: 'none' });
-    editModeGroup.classList.add('edit-mode');
-
-    const confirmButton = createEl('button', primaryButtonStyles, { textContent: '确定' });
-    confirmButton.onclick = () => {
-      for (const { input, param } of session.bindings) {
-        param.value = input.value;
-      }
-      const nextUrl = buildUrl(session.baseUrl, session.segments);
-      const reloadAfter = shouldReloadAfterNavigate(window.location.href, nextUrl);
-      window.location.href = nextUrl;
-      if (reloadAfter) {
-        window.location.reload();
-      }
-    };
-    setHover(confirmButton, { background: COLORS.accentHover }, { background: COLORS.accent });
-
-    const cancelButton = createEl('button', closeButtonStyles, { textContent: '取消' });
-    cancelButton.onclick = () => switchToViewMode(session.bindings, bar, popup);
-    setHover(cancelButton, { background: COLORS.accentSoft });
-
-    editModeGroup.appendChild(confirmButton);
-    editModeGroup.appendChild(cancelButton);
-
-    bar.appendChild(viewModeGroup);
-    bar.appendChild(editModeGroup);
-
-    return bar;
-  }
-
-  // ==================== 主函数 ====================
-
-  // 开关收口：两个入口（菜单 / Ctrl+U）、三条关路径（关闭钮 / 点外部 / Ctrl+U）
-  // 全走这一对函数——open 幂等（已开先关），close 成对摘除 document 监听器
-  let activePopup = null;
-  let outsideClickHandler = null;
-  let previousFocus = null;
-
+  // ==================== 开关收口 ====================
   function closeViewer(shouldRestoreFocus = true) {
+    if (session && session.toastTimer) clearTimeout(session.toastTimer);
     if (activePopup) {
       activePopup.remove();
       activePopup = null;
     }
+    session = null;
     if (outsideClickHandler) {
       document.removeEventListener('click', outsideClickHandler);
       outsideClickHandler = null;
     }
-    // 焦点还给打开前的元素；元素已随 SPA 路由销毁则不追。
-    // 点外部关闭时焦点应留在用户点击处，只有显式关闭才归还。
-    const restoreFocusTarget = previousFocus;
+    const restoreTarget = previousFocus;
     previousFocus = null;
     if (
       shouldRestoreFocus &&
-      restoreFocusTarget &&
-      typeof restoreFocusTarget.focus === 'function' &&
-      restoreFocusTarget.isConnected !== false
+      restoreTarget &&
+      typeof restoreTarget.focus === 'function' &&
+      restoreTarget.isConnected !== false
     ) {
-      restoreFocusTarget.focus();
+      restoreTarget.focus();
     }
   }
 
@@ -677,82 +1382,36 @@
     closeViewer();
     previousFocus = document.activeElement;
 
-    // 编辑模型保留原始编码边界；整串解码只用于顶部展示。
     const rawHref = window.location.href;
-    let decodedHref = rawHref;
-    try {
-      decodedHref = decodeURIComponent(rawHref);
-    } catch {
-      // SPA 经 pushState 写入的 URL 可含裸 %，decode 会抛 URIError——回退原串，弹窗照常打开
-    }
     const segments = parseUrl(rawHref);
 
-    const popup = createEl('div', popupStyles, {
-      id: '11ze-url-reader-popup',
-      className: 'popup url-reader-popup',
-    });
-    popup.setAttribute('role', 'dialog');
-    popup.setAttribute('aria-label', '网址参数');
+    session = {
+      baseUrl: rawHref,
+      segments: segments,
+      bindings: [],
+      editing: null,
+      expanded: false,
+      toastTimer: null,
+      toastEl: null,
+      footer: null,
+      urlTextEl: null,
+      chevronEl: null,
+      urlToggle: null,
+      closeBtn: null,
+    };
 
-    // 完整 URL 显示
-    const fullUrlLabel = createEl('div', fullUrlLabelStyles, { textContent: '完整 URL' });
-    popup.appendChild(fullUrlLabel);
-
-    const fullUrlDiv = createEl('div', fullUrlStyles, {
-      textContent: decodedHref,
-    });
-    popup.appendChild(fullUrlDiv);
-
-    popup.appendChild(createSeparator());
-
-    // 构建参数列表；多段时段与段之间加分隔线，段序号徽标也只在多段时出现
-    const bindings = [];
-    const sections = [];
-    function collectSections(list, level = 0) {
-      list.forEach((segment, index) => {
-        sections.push({ segment, level: level + index });
-        for (const param of segment.params) {
-          if (param.hashSegments) collectSections(param.hashSegments, level + index + 1);
-        }
-      });
-    }
-    collectSections(segments);
-    const multi = sections.length > 1;
-
-    sections.forEach(({ segment, level }, index) => {
-      if (index > 0 && multi) {
-        popup.appendChild(createSeparator());
-      }
-
-      popup.appendChild(createHostDiv(segment.host, level, multi ? index : null));
-
-      if (segment.params.length === 0) return;
-
-      const rows = createEl('div', rowsStyles);
-      // -4 抵消 rows 自身 padding，行内容与段头文字左对齐，hover 底向外溢 4px
-      rows.style.marginLeft = `${level * 20 - 4}px`;
-      popup.appendChild(rows);
-      for (const param of segment.params) {
-        bindings.push(addParamRow(rows, param));
-      }
-    });
-
-    // 底部按钮栏
-    popup.appendChild(createBottomBar(popup, { segments, bindings, baseUrl: rawHref }));
-
+    const popup = createPopup();
     document.body.appendChild(popup);
-    popup.style.animation = `${ANIM.slideIn} 0.3s ${ANIM.timing}`;
-    // 打开即聚焦关闭钮，键盘用户不用先 Tab 一圈；不做焦点陷阱，Esc 与点外部都能退出
-    popup.querySelector('.pv-close')?.focus();
-
-    // 点击外部关闭
     activePopup = popup;
-    outsideClickHandler = (event) => {
-      if (!popup.contains(event.target)) {
-        closeViewer(false);
-      }
+
+    outsideClickHandler = function (event) {
+      if (event.target && event.target.isConnected === false) return;
+      if (!popup.contains(event.target)) closeViewer(false);
     };
     document.addEventListener('click', outsideClickHandler);
+    popup.addEventListener('keydown', handlePopupKeydown);
+
+    session.closeBtn.focus();
   }
 
   // 测试钩子：浏览器中 __URL_VIEWER_TEST__ 不存在，此分支永不执行
@@ -761,12 +1420,13 @@
       parseUrl: parseUrl,
       buildUrl: buildUrl,
       shouldReloadAfterNavigate: shouldReloadAfterNavigate,
+      splitHostPath: splitHostPath,
     };
   }
 
   GM_registerMenuCommand('查看 (Ctrl + U)', openViewer);
 
-  document.addEventListener('keydown', (e) => {
+  document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && activePopup) {
       e.preventDefault();
       closeViewer();
