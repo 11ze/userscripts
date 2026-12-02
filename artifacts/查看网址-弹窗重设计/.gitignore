@@ -2,5 +2,6 @@ _agent/
 history/
 .artifact*
 .sharing.json
+comments.json
 *.log
 .DS_Store
