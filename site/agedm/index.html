@@ -76,9 +76,9 @@
   </style>
 </head>
 <body>
-  <!-- 来源：src/agedm.user.js；原站区域来自 https://www.agedm.io/update 的本地 HTML / CSS 快照。 -->
+  <!-- 来源：src/agedm.user.js；原站区域改用 skeleton.html 占位骨架（导航、分组与卡片结构），不含原站内容与样式。 -->
   <aside class="preview-bar" aria-label="设计预览工具">
-    <div><strong>AGE 动漫优化 / 屏蔽与评分</strong><small>原站 HTML / CSS · 仅调整脚本组件</small></div>
+    <div><strong>AGE 动漫优化 / 屏蔽与评分</strong><small>示例站骨架 · 仅调整脚本组件</small></div>
     <nav class="preview-nav" aria-label="设计场景"><a href="index.html" aria-current="page">屏蔽与评分</a><a href="search.html">搜索按钮</a></nav>
     <div class="preview-tools">
       <label for="surface">面板亮度</label>
@@ -86,7 +86,7 @@
       <button id="preview-panel">屏蔽名单</button><button id="preview-rating">评分弹窗</button>
     </div>
   </aside>
-  <iframe id="site-reference" title="AGE 实际更新页参考" src="site-reference.html?v=4" style="display:block;border:0;width:100%;height:calc(100vh - 58px)"></iframe>
+  <iframe id="preview-frame" title="示例站 · 一周更新（占位骨架）" src="skeleton.html?v=1" style="display:block;border:0;width:100%;height:calc(100vh - 58px)"></iframe>
   <div class="entry-stack">
     <button class="entry" id="entry" aria-label="打开屏蔽名单" data-tip="屏蔽名单">屏</button>
     <button class="power" id="toggle" role="switch" aria-checked="true" aria-label="屏蔽" data-tip="屏蔽已启用，点击停用"><span class="power-state" id="toggle-state">开</span></button>
@@ -110,7 +110,7 @@
   <script>
     'use strict';
     const $ = (id) => document.getElementById(id);
-    let blocked = ['关于我转生变成史莱姆这档事', '冰之城墙 第2季', '冰剑的魔术师将要统一世界 第二季', '示例：名称较长的动漫条目会自动换行，不挤压操作按钮'];
+    let blocked = ['示例番剧·星屑', '示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压'];
     let enabled = true;
     let toastTimer;
     let pendingAction = null;
@@ -132,7 +132,7 @@
         button.addEventListener('click', () => showConfirm('移出屏蔽名单？', '移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示在更新页。', name, () => removeBlocked(name), '移出名单'));
         li.append(text, button); $('list').appendChild(li);
       }
-      const frame = $('site-reference'); if (frame.contentWindow) frame.contentWindow.postMessage({type:'agedm-state',enabled,blocked},location.origin);
+      const frame = $('preview-frame'); if (frame.contentWindow) frame.contentWindow.postMessage({type:'agedm-state',enabled,blocked},location.origin);
 
     }
     for (const dialog of document.querySelectorAll('dialog')) {
@@ -163,7 +163,7 @@
     $('rating-manual').addEventListener('submit', (event) => { event.preventDefault(); const raw = $('score-input').value; const score = Number(raw); if (!raw || !Number.isFinite(score) || score < 0 || score > 10 || Math.abs(score * 10 - Math.round(score * 10)) > 1e-8) { $('score-error').textContent = '请输入 0–10 的数字，最多一位小数'; $('score-input').setAttribute('aria-invalid', 'true'); return; } $('score-input').removeAttribute('aria-invalid'); $('rating').close(); notify(`已记录评分 ${score.toFixed(1)}（示例）`); });
     $('surface').addEventListener('change', () => document.documentElement.style.setProperty('--surface', $('surface').value));
     addEventListener('message', event => {
-      if(event.origin !== location.origin || event.source !== $('site-reference').contentWindow) return;
+      if(event.origin !== location.origin || event.source !== $('preview-frame').contentWindow) return;
       if(event.data.type === 'agedm-ready') render();
       if(event.data.type === 'agedm-block' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('屏蔽这部动漫？','加入名单后，这部动漫将从更新页隐藏。',name,()=>{blocked=[name,...blocked.filter(value=>value!==name)];render();notify('已加入屏蔽名单');},'确认屏蔽'); }
       if(event.data.type === 'agedm-unblock' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('移出屏蔽名单？','移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示在更新页。',name,()=>removeBlocked(name),'移出名单'); }
