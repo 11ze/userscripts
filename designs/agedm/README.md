@@ -1,5 +1,7 @@
 # AGE 动漫优化设计稿
 
+这一份留在 `designs/`、不上站点（`site/`）：`index.html` 内嵌 `site-reference.html`（agedm.io 的页面副本与海报、原站 CSS），只作本地设计参考。
+
 统一入口为 `index.html`（屏蔽与评分），通过顶部导航切换到 `search.html`（搜索按钮）。两类场景共用本目录资源与设计记录。
 
 页面参考：[AGE 一周更新](https://www.agedm.io/update)，2026-10-31 获取。`site-reference.html` 保存原站导航和前两组更新列表。`assets/` 保存这部分使用的海报、标志、原站 Bootstrap、Bootstrap Icons 和 main.css；字体地址改为本地路径。原站脚本、登录和导航行为不运行。原站区域使用 iframe，与脚本组件的样式隔离。

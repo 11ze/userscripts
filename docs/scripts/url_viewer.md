@@ -13,6 +13,6 @@
 - **键/值 hover 分离与提示显隐全走 CSS 类**（v0.5.0）：`.pv-key-cell` / `.pv-val-cell` 各有 hover 底色与前景色；`:hover` 不得写成内联样式，**hint 元素的默认 `opacity: 0` 也必须在 GM_addStyle 里**——内联 opacity 会压死 hover 规则（内联样式只输给 `!important`）。「复制值」提示 span 挂在值 span 内部：编辑模式 `replaceWith(input)` 连带移除、取消重建 span 时一并恢复，提示没有残留盖住输入框的路径。编辑态弹窗挂 `.editing` 类，门控编辑态不出现查看态 hover 底色。
 - **段序号徽标只在多段时渲染**（v0.5.0）：单段弹窗的序号没有信息量，多段（iframe 嵌套）场景才需要序号标层级。
 
-验证：`node --test tests/url_viewer.url.test.mjs tests/url_viewer.popup.test.mjs`。UI 定稿设计稿：`designs/url-viewer/`（方向 C 极简，四方向对比稿已删减到只留定稿）。
+验证：`node --test tests/url_viewer.url.test.mjs tests/url_viewer.popup.test.mjs`。UI 定稿设计稿：`site/url-viewer/`（方向 C 极简，四方向对比稿已删减到只留定稿）。
 
 浏览器验证：打开 `https://example.com/?q=a%26b%3Dc&lang=C%2B%2B&tag=a%23b`，用菜单打开脚本，检查值为 `a&b=c`、`C++`、`a#b`；点击编辑后直接确定，参数含义应保持。另用 JVS 的编码 iframe 路由，修改内部一个参数，确认返回地址中的 `src` 仍是完整内部 URL，内部参数未变成外层参数。

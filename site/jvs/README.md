@@ -1,6 +1,6 @@
 # JVS 界面预览
 
-运行 `python3 -m http.server 4311 --directory designs`，打开 `http://localhost:4311/jvs/`。入口自动进入统一预览页 `app-center.html`：应用中心、日志按钮和日志浮窗在同一页展示。
+在仓库根目录运行 `python3 -m http.server 4312 --bind 127.0.0.1`，打开 `http://127.0.0.1:4312/site/jvs/`。入口自动进入统一预览页 `app-center.html`：应用中心、日志按钮和日志浮窗在同一页展示。
 
 参考 `src/jvs.user.js` 中的 `MODE_COLORS`、`showLogPopup`、`highlightApps`、`filterStarredApps`、`toggleAppCenterSidebar` 以及 `docs/scripts/jvs.md` 中的用户否决记录。没有绑定独立设计系统。
 
