@@ -66,6 +66,8 @@
     source.onload = () => {
       document.getElementById('run').disabled = false;
       document.getElementById('fullscreen').disabled = false;
+      // 无头验证用：#autorun 自动跑媒体那一组
+      if (location.hash === '#autorun') document.getElementById('run').click();
     };
     document.head.appendChild(source);
 
@@ -87,7 +89,8 @@
         }
         setMode(true);
         const mounted = getComputedStyle(cover).filter;
-        check(mounted.startsWith('contrast(1.05') && mounted.includes('invert(1)'),
+        // 白底页面走暗向链：逆链以 saturate 开头；computed 会按 6 位有效数字序列化
+        check(mounted.startsWith('saturate(1.08') && mounted.includes('hue-rotate(180deg)') && mounted.includes('invert(1)'),
           '补偿挂载后立即是完整补偿链，不得从恒等渐入', passed);
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         await new Promise((resolve) => setTimeout(resolve, 30));

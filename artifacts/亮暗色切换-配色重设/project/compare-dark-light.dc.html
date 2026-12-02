@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>暗页转亮</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0; }
+a { color: #1759ac; } a:hover { color: #0d3f7d; }
+</style>
+</helmet>
+<div style="width: 1120px; height: 1100px; box-sizing: border-box; padding: 34px 40px 30px; background: #e9e8e3; color: #23231f; font-family: -apple-system, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', sans-serif; display: flex; flex-direction: column; gap: 22px;">
+
+  <header style="display: flex; align-items: flex-end; justify-content: space-between; gap: 28px;">
+    <div>
+      <p style="margin: 0 0 7px; font: 11px/1.4 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .14em; color: #7c7a70;">对照 · 暗页 → 亮色</p>
+      <h1 style="margin: 0; font-size: 23px; line-height: 1.3; font-weight: 640; letter-spacing: -.02em;">同一张暗底文章页，两种调色</h1>
+    </div>
+    <p style="margin: 0; max-width: 330px; font-size: 11.5px; line-height: 1.7; color: #6c6a61; text-align: right;">左：暗底反相后落在灰底上。右：「纸白」链只补亮度，底回到近白，字仍是近黑。</p>
+  </header>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; flex: 1; min-height: 0;">
+
+    <section style="display: flex; flex-direction: column; gap: 9px; min-width: 0;">
+      <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px;">
+        <span style="font-size: 12.5px; font-weight: 620;">现状</span>
+        <code style="font: 10px/1.4 ui-monospace, Menlo, monospace; color: #8a887f;">contrast(.95)</code>
+      </div>
+      <div style="flex: 1; min-height: 0; border-radius: 10px; overflow: hidden; border: 1px solid #d6d4cc; background: #121212;">
+        <div style="height: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: #121212; color: #e8e8e8; filter: invert(1) hue-rotate(180deg) contrast(0.95); -webkit-font-smoothing: antialiased;">
+          <header style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 20px; border-bottom: 1px solid #2c2c2c;">
+            <span style="font-size: 14px; font-weight: 650; letter-spacing: -.01em;">深夜编辑部</span>
+            <span style="display: flex; gap: 13px; font-size: 11px; color: #9aa0a6;"><span>首页</span><span>归档</span><span>关于</span></span>
+          </header>
+          <main style="flex: 1; display: flex; flex-direction: column; padding: 18px 22px 20px;">
+            <p style="margin: 0 0 7px; font-size: 10px; letter-spacing: .12em; color: #9aa0a6;">设计随笔 · 第 12 期</p>
+            <h2 style="margin: 0 0 8px; font-size: 25px; line-height: 1.3; font-weight: 650; letter-spacing: -.03em;">把夜晚读成白天</h2>
+            <p style="margin: 0 0 15px; font-size: 11px; color: #9aa0a6;">2026-11-28 · 6 分钟阅读</p>
+            <p style="margin: 0 0 10px; font-size: 15px; line-height: 1.75;">屏幕上大多数页面为白底而写。到了夜里，一次反相就能把整页翻过来，但翻过来的不只是明暗，还有层次与颜色。</p>
+            <p style="margin: 0 0 11px; font-size: 14px; line-height: 1.8;">难点在两端：<strong>黑色太黑</strong>，白色太亮，中间的灰被压平。做法是先定两个端点，再让<a href="#" style="color: #8ab4f8;">中间调</a>均匀落在它们之间。</p>
+            <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.8;">对比度是唯一的旋钮，压得越深，纸与墨越接近真实，高光也越不容易刺眼。</p>
+            <figure style="margin: 0 0 14px;">
+              <img src="/_blob/a45bdba57afaf59cda09c84a35a28389" width="960" height="639" alt="阳光穿过森林，照亮绿色树叶与林间小路" style="display: block; width: 100%; height: 136px; object-fit: cover; border-radius: 6px; filter: contrast(1.0526315789473684) hue-rotate(180deg) invert(1);">
+              <figcaption style="margin-top: 6px; font-size: 10.5px; color: #9aa0a6;">照片反相后仍保持原本的颜色关系。</figcaption>
+            </figure>
+            <blockquote style="margin: 0 0 14px; padding: 2px 0 2px 13px; border-left: 3px solid #2c2c2c; font-size: 13px; line-height: 1.8; color: #c8c8c8;">好的暗色不是把白纸涂黑，而是换一种纸、换一种墨。</blockquote>
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px;">
+              <div style="background: #1e1e1e; border: 1px solid #2c2c2c; border-radius: 8px; padding: 11px 12px;">
+                <p style="margin: 0 0 4px; font-size: 12.5px; font-weight: 620;">端点</p>
+                <p style="margin: 0; font-size: 11px; line-height: 1.65; color: #9aa0a6;">底与字各留一线，不留纯黑纯白。</p>
+              </div>
+              <div style="background: #1e1e1e; border: 1px solid #2c2c2c; border-radius: 8px; padding: 11px 12px;">
+                <p style="margin: 0 0 4px; font-size: 12.5px; font-weight: 620;">层次</p>
+                <p style="margin: 0; font-size: 11px; line-height: 1.65; color: #9aa0a6;">次要信息留在可读的下限之上。</p>
+              </div>
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px;">
+              <span style="font-size: 10.5px; color: #9aa0a6; border: 1px solid #2c2c2c; border-radius: 999px; padding: 3px 9px;">阅读</span>
+              <span style="font-size: 10.5px; color: #9aa0a6; border: 1px solid #2c2c2c; border-radius: 999px; padding: 3px 9px;">对比度</span>
+              <span style="font-size: 10.5px; color: #9aa0a6; border: 1px solid #2c2c2c; border-radius: 999px; padding: 3px 9px;">滤镜</span>
+            </div>
+                        <div style="margin-top: 16px;">
+              <p style="margin: 0 0 7px; font-size: 10px; letter-spacing: .1em; color: #9aa0a6;">相关阅读</p>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; border-bottom: 1px solid #262626; font-size: 12px;"><span>把对比度当成一个旋钮</span><span style="font-size: 10px; color: #8a8a8a;">11-20</span></div>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; border-bottom: 1px solid #262626; font-size: 12px;"><span>图片为什么不发灰</span><span style="font-size: 10px; color: #8a8a8a;">11-12</span></div>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; font-size: 12px;"><span>滚动条与选区</span><span style="font-size: 10px; color: #8a8a8a;">10-30</span></div>
+            </div>
+            <div style="margin-top: auto; display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid #2c2c2c; padding-top: 10px; font-size: 10.5px; color: #7d8388;"><span>© 2026 深夜编辑部</span><span>上一篇 · 下一篇</span></div>
+          </main>
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px; align-items: center; font: 10px/1 ui-monospace, Menlo, monospace; color: #6c6a61;">
+        <span style="width: 11px; height: 11px; border-radius: 3px; background: #e8e8e8; box-shadow: inset 0 0 0 1px #0000000f;"></span><span>#e8e8e8</span>
+        <span style="width: 11px; height: 11px; border-radius: 3px; background: #dcdcdc; box-shadow: inset 0 0 0 1px #0000000f;"></span><span>#dcdcdc</span>
+        <span style="width: 11px; height: 11px; border-radius: 3px; background: #1c1c1c;"></span><span>#1c1c1c</span>
+        <span style="margin-left: auto;">正文 13.8:1</span>
+      </div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 9px; min-width: 0;">
+      <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px;">
+        <span style="font-size: 12.5px; font-weight: 620;">纸白</span>
+        <code style="font: 10px/1.4 ui-monospace, Menlo, monospace; color: #8a887f;">brightness(1.04)</code>
+      </div>
+      <div style="flex: 1; min-height: 0; border-radius: 10px; overflow: hidden; border: 1px solid #d6d4cc; background: #121212;">
+        <div style="height: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: #121212; color: #e8e8e8; filter: invert(1) hue-rotate(180deg) brightness(1.04); -webkit-font-smoothing: antialiased;">
+          <header style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 20px; border-bottom: 1px solid #2c2c2c;">
+            <span style="font-size: 14px; font-weight: 650; letter-spacing: -.01em;">深夜编辑部</span>
+            <span style="display: flex; gap: 13px; font-size: 11px; color: #9aa0a6;"><span>首页</span><span>归档</span><span>关于</span></span>
+          </header>
+          <main style="flex: 1; display: flex; flex-direction: column; padding: 18px 22px 20px;">
+            <p style="margin: 0 0 7px; font-size: 10px; letter-spacing: .12em; color: #9aa0a6;">设计随笔 · 第 12 期</p>
+            <h2 style="margin: 0 0 8px; font-size: 25px; line-height: 1.3; font-weight: 650; letter-spacing: -.03em;">把夜晚读成白天</h2>
+            <p style="margin: 0 0 15px; font-size: 11px; color: #9aa0a6;">2026-11-28 · 6 分钟阅读</p>
+            <p style="margin: 0 0 10px; font-size: 15px; line-height: 1.75;">屏幕上大多数页面为白底而写。到了夜里，一次反相就能把整页翻过来，但翻过来的不只是明暗，还有层次与颜色。</p>
+            <p style="margin: 0 0 11px; font-size: 14px; line-height: 1.8;">难点在两端：<strong>黑色太黑</strong>，白色太亮，中间的灰被压平。做法是先定两个端点，再让<a href="#" style="color: #8ab4f8;">中间调</a>均匀落在它们之间。</p>
+            <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.8;">对比度是唯一的旋钮，压得越深，纸与墨越接近真实，高光也越不容易刺眼。</p>
+            <figure style="margin: 0 0 14px;">
+              <img src="/_blob/a45bdba57afaf59cda09c84a35a28389" width="960" height="639" alt="阳光穿过森林，照亮绿色树叶与林间小路" style="display: block; width: 100%; height: 136px; object-fit: cover; border-radius: 6px; filter: brightness(0.9615384615384616) hue-rotate(180deg) invert(1);">
+              <figcaption style="margin-top: 6px; font-size: 10.5px; color: #9aa0a6;">照片反相后仍保持原本的颜色关系。</figcaption>
+            </figure>
+            <blockquote style="margin: 0 0 14px; padding: 2px 0 2px 13px; border-left: 3px solid #2c2c2c; font-size: 13px; line-height: 1.8; color: #c8c8c8;">好的暗色不是把白纸涂黑，而是换一种纸、换一种墨。</blockquote>
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px;">
+              <div style="background: #1e1e1e; border: 1px solid #2c2c2c; border-radius: 8px; padding: 11px 12px;">
+                <p style="margin: 0 0 4px; font-size: 12.5px; font-weight: 620;">端点</p>
+                <p style="margin: 0; font-size: 11px; line-height: 1.65; color: #9aa0a6;">底与字各留一线，不留纯黑纯白。</p>
+              </div>
+              <div style="background: #1e1e1e; border: 1px solid #2c2c2c; border-radius: 8px; padding: 11px 12px;">
+                <p style="margin: 0 0 4px; font-size: 12.5px; font-weight: 620;">层次</p>
+                <p style="margin: 0; font-size: 11px; line-height: 1.65; color: #9aa0a6;">次要信息留在可读的下限之上。</p>
+              </div>
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px;">
+              <span style="font-size: 10.5px; color: #9aa0a6; border: 1px solid #2c2c2c; border-radius: 999px; padding: 3px 9px;">阅读</span>
+              <span style="font-size: 10.5px; color: #9aa0a6; border: 1px solid #2c2c2c; border-radius: 999px; padding: 3px 9px;">对比度</span>
+              <span style="font-size: 10.5px; color: #9aa0a6; border: 1px solid #2c2c2c; border-radius: 999px; padding: 3px 9px;">滤镜</span>
+            </div>
+                        <div style="margin-top: 16px;">
+              <p style="margin: 0 0 7px; font-size: 10px; letter-spacing: .1em; color: #9aa0a6;">相关阅读</p>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; border-bottom: 1px solid #262626; font-size: 12px;"><span>把对比度当成一个旋钮</span><span style="font-size: 10px; color: #8a8a8a;">11-20</span></div>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; border-bottom: 1px solid #262626; font-size: 12px;"><span>图片为什么不发灰</span><span style="font-size: 10px; color: #8a8a8a;">11-12</span></div>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; font-size: 12px;"><span>滚动条与选区</span><span style="font-size: 10px; color: #8a8a8a;">10-30</span></div>
+            </div>
+            <div style="margin-top: auto; display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid #2c2c2c; padding-top: 10px; font-size: 10.5px; color: #7d8388;"><span>© 2026 深夜编辑部</span><span>上一篇 · 下一篇</span></div>
+          </main>
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px; align-items: center; font: 10px/1 ui-monospace, Menlo, monospace; color: #6c6a61;">
+        <span style="width: 11px; height: 11px; border-radius: 3px; background: #f6f6f6; box-shadow: inset 0 0 0 1px #0000000f;"></span><span>#f6f6f6</span>
+        <span style="width: 11px; height: 11px; border-radius: 3px; background: #eaeaea; box-shadow: inset 0 0 0 1px #0000000f;"></span><span>#eaeaea</span>
+        <span style="width: 11px; height: 11px; border-radius: 3px; background: #181818;"></span><span>#181818</span>
+        <span style="margin-left: auto;">正文 16.5:1</span>
+      </div>
+    </section>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":1100}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

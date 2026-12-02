@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>调色规范</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0; }
+a { color: #2f5f8f; } a:hover { color: #22486d; }
+</style>
+</helmet>
+<div style="width: 1180px; height: 1080px; box-sizing: border-box; padding: 34px 40px 30px; background: #f3f2ee; color: #23231f; font-family: -apple-system, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', sans-serif; display: flex; flex-direction: column; gap: 20px; overflow: hidden;">
+
+  <header style="display: flex; align-items: flex-end; justify-content: space-between; gap: 28px;">
+    <div>
+      <p style="margin: 0 0 7px; font: 11px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .14em; color: #7c7a70;">规范</p>
+      <h1 style="margin: 0; font-size: 23px; line-height: 1.3; font-weight: 640; letter-spacing: -.02em;">两条链、一组端点，按页面基底选向</h1>
+    </div>
+    <p style="margin: 0; width: 330px; font-size: 11px; line-height: 1.7; color: #6c6a61; text-align: right;">仍是纯 CSS filter：不覆盖站点颜色、不注入变量。深浅两向各一条链，媒体补偿由链求逆。</p>
+  </header>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px;">
+
+    <section style="background: #fff; border: 1px solid #e3e1d9; border-radius: 10px; padding: 15px 17px 16px;">
+      <p style="margin: 0 0 9px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">链 · 判向</p>
+      <p style="margin: 0 0 5px; font-size: 11.5px; font-weight: 620;">亮页 → 暗色「墨夜」</p>
+      <div style="background: #f5f4ef; border: 1px solid #e6e4dc; border-radius: 6px; padding: 8px 10px; margin-bottom: 9px; font: 10px/1.7 ui-monospace, Menlo, monospace; color: #3a3a33; overflow-wrap: anywhere;">invert(1) hue-rotate(180deg) contrast(0.9) saturate(0.92)</div>
+      <p style="margin: 0 0 5px; font-size: 11.5px; font-weight: 620;">暗页 → 亮色「纸白」</p>
+      <div style="background: #f5f4ef; border: 1px solid #e6e4dc; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; font: 10px/1.7 ui-monospace, Menlo, monospace; color: #3a3a33; overflow-wrap: anywhere;">invert(1) hue-rotate(180deg) brightness(1.04)</div>
+      <p style="margin: 0; font-size: 10.5px; line-height: 1.7; color: #6c6a61;">判向：html 铺白底、body 叠上去，按合成后的相对亮度判亮页（半透明不漏判）。开启时判一次，DOM 就绪后纠偏一次；站点运行中换肤后需重开一次开关（换向要重建整条链，留作后续）。</p>
+    </section>
+
+    <section style="background: #fff; border: 1px solid #e3e1d9; border-radius: 10px; padding: 15px 17px 16px;">
+      <p style="margin: 0 0 11px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">端点 · 输出色板</p>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;">
+        <div>
+          <p style="margin: 0 0 8px; font-size: 11px; font-weight: 620;">墨夜</p>
+          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 7px;">
+            <div><div style="height: 26px; border-radius: 5px; background: #0d0d0d; box-shadow: inset 0 0 0 1px #00000026;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#0d0d0d</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #151515; box-shadow: inset 0 0 0 1px #00000026;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#151515</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #242424; box-shadow: inset 0 0 0 1px #00000026;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#242424</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #d6d6d6;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#d6d6d6</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #929292;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#929292</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #79b0f5;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#79b0f5</p></div>
+          </div>
+        </div>
+        <div>
+          <p style="margin: 0 0 8px; font-size: 11px; font-weight: 620;">纸白</p>
+          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 7px;">
+            <div><div style="height: 26px; border-radius: 5px; background: #f6f6f6; box-shadow: inset 0 0 0 1px #0000001f;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#f6f6f6</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #eaeaea; box-shadow: inset 0 0 0 1px #0000001f;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#eaeaea</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #dbdbdb;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#dbdbdb</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #181818;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#181818</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #5e656b;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#5e656b</p></div>
+            <div><div style="height: 26px; border-radius: 5px; background: #2b569d;"></div><p style="margin: 4px 0 0; font: 9px/1.3 ui-monospace, Menlo, monospace; color: #6c6a61;">#2b569d</p></div>
+          </div>
+        </div>
+      </div>
+      <p style="margin: 11px 0 0; font-size: 10.5px; line-height: 1.65; color: #6c6a61;">顺序：底 / 卡片 / 线 / 正文 / 次要 / 链接。取自白底 #ffffff 与暗底 #121212 的标准站点。</p>
+    </section>
+
+    <section style="background: #fff; border: 1px solid #e3e1d9; border-radius: 10px; padding: 15px 17px 16px;">
+      <p style="margin: 0 0 9px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">对比度 · 现 → 新</p>
+      <table style="width: 100%; border-collapse: collapse; font-size: 11.5px;">
+        <thead>
+          <tr style="text-align: left; color: #7c7a70;">
+            <th style="padding: 0 0 7px; font-weight: 500; border-bottom: 1px solid #e6e4dc; width: 34%;">项目</th>
+            <th style="padding: 0 0 7px; font-weight: 500; border-bottom: 1px solid #e6e4dc;">暗色方向</th>
+            <th style="padding: 0 0 7px; font-weight: 500; border-bottom: 1px solid #e6e4dc;">亮色方向</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">正文</td><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">14.6 → <span style="font-weight: 620;">13.4</span></td><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">13.8 → <span style="font-weight: 620;">16.5</span></td></tr>
+          <tr><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">次要</td><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">6.6 → <span style="font-weight: 620;">6.3</span></td><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">5.0 → <span style="font-weight: 620;">5.5</span></td></tr>
+          <tr><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">链接</td><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">9.3 → <span style="font-weight: 620;">8.7</span></td><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">6.0 → <span style="font-weight: 620;">6.7</span></td></tr>
+          <tr><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">强调</td><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">8.3 → <span style="font-weight: 620;">7.7</span></td><td style="padding: 7px 0; border-bottom: 1px solid #efede6;">7.4 → <span style="font-weight: 620;">8.4</span></td></tr>
+          <tr><td style="padding: 7px 0;">警示</td><td style="padding: 7px 0;">8.7 → <span style="font-weight: 620;">8.3</span></td><td style="padding: 7px 0;">4.4 → <span style="font-weight: 620;">4.7</span></td></tr>
+        </tbody>
+      </table>
+      <p style="margin: 9px 0 0; font-size: 10.5px; line-height: 1.65; color: #6c6a61;">暗色方向整体降一档，是对刺眼的让步；亮色方向补回近白底与近黑字。两端都不低于 4.5:1。</p>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 14px;">
+      <div style="background: #fff; border: 1px solid #e3e1d9; border-radius: 10px; padding: 15px 17px 16px;">
+        <p style="margin: 0 0 8px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">媒体 · 补偿</p>
+        <p style="margin: 0 0 6px; font-size: 10.5px; line-height: 1.7; color: #3a3a33;">逆链按序求逆，颜色回到原样：</p>
+        <div style="background: #f5f4ef; border: 1px solid #e6e4dc; border-radius: 6px; padding: 7px 10px; margin-bottom: 6px; font: 9.5px/1.7 ui-monospace, Menlo, monospace; color: #3a3a33; overflow-wrap: anywhere;">暗：saturate(1.087) contrast(1.111) hue-rotate(180deg) invert(1)</div>
+        <div style="background: #f5f4ef; border: 1px solid #e6e4dc; border-radius: 6px; padding: 7px 10px; margin-bottom: 8px; font: 9.5px/1.7 ui-monospace, Menlo, monospace; color: #3a3a33; overflow-wrap: anywhere;">亮：brightness(0.9615) hue-rotate(180deg) invert(1)</div>
+        <p style="margin: 0; font-size: 10.5px; line-height: 1.65; color: #6c6a61;">亮向像素无损；暗向高光上限 #f2f2f2、黑位 #0d0d0d，正好压掉照片眩光。单色 SVG 判中性色逻辑不变。</p>
+      </div>
+      <div style="background: #fff; border: 1px solid #e3e1d9; border-radius: 10px; padding: 15px 17px 16px;">
+        <p style="margin: 0 0 8px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">原生细节</p>
+        <p style="margin: 0 0 5px; font-size: 10.5px; line-height: 1.65; color: #3a3a33;">滚动条：不改。<span style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">::-webkit-scrollbar</span> 会让 macOS 的叠加滚动条变成常驻经典条、挤占约 10px 布局；<span style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">color-scheme</span> 又会改 UA 控件。两项都留作后续。</p>
+        <p style="margin: 0 0 5px; font-size: 10.5px; line-height: 1.65; color: #3a3a33;">选区：源色预反算，暗 #97bdf7 → 出 #2f4f7f / 白字；亮 #162944 → 出 #cfe3ff / #0b1a2b。</p>
+        <p style="margin: 0 0 5px; font-size: 10.5px; line-height: 1.65; color: #3a3a33;">文字：<span style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">-webkit-font-smoothing: antialiased</span>，反相后不带彩色边。</p>
+        <p style="margin: 0; font-size: 10.5px; line-height: 1.65; color: #3a3a33;">焦点环：沿用白线黑带双环，位置与尺寸不动。</p>
+      </div>
+    </section>
+
+    <section style="background: #fff; border: 1px solid #e3e1d9; border-radius: 10px; padding: 15px 17px 16px;">
+      <p style="margin: 0 0 8px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">脚本落点</p>
+      <p style="margin: 0 0 6px; font-size: 10.5px; line-height: 1.7; color: #3a3a33;"><span style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">PAGE_FILTER</span> 改为按判向取值；<span style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">MEDIA_FILTER</span> 由当前链求逆生成，不再两个硬编码常量。</p>
+      <p style="margin: 0 0 6px; font-size: 10.5px; line-height: 1.7; color: #3a3a33;"><span style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">applyReverseColorMode()</span> 先读基底背景再建表；DOM 就绪后 <span style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">refreshTuning()</span> 纠偏一次。</p>
+      <p style="margin: 0; font-size: 10.5px; line-height: 1.7; color: #3a3a33;">文档「分向调色」改写；验收稿的脚本快照随版本同步。</p>
+    </section>
+
+    <section style="background: #fff; border: 1px solid #e3e1d9; border-radius: 10px; padding: 15px 17px 16px;">
+      <p style="margin: 0 0 8px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">已知边界</p>
+      <p style="margin: 0 0 6px; font-size: 10.5px; line-height: 1.7; color: #3a3a33;">层深会翻：暗页里更高的卡片，翻成亮页后比底更深（#eaeaea 对 #f6f6f6）。全局滤镜只能整体翻。</p>
+      <p style="margin: 0 0 6px; font-size: 10.5px; line-height: 1.7; color: #3a3a33;">阴影反转成极浅外发光；对比度压到 0.9 已把它压浅，不能消除。</p>
+      <p style="margin: 0; font-size: 10.5px; line-height: 1.7; color: #3a3a33;">未设背景色的页面按亮页处理，可能选错链；选错时仍能读，只是不最优。</p>
+    </section>
+
+    <section style="grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1.25fr; gap: 20px; background: #fff; border: 1px solid #e3e1d9; border-radius: 10px; padding: 15px 17px 16px;">
+      <div>
+        <p style="margin: 0 0 9px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">验收</p>
+        <p style="margin: 0 0 5px; font-size: 10.5px; line-height: 1.7; color: #3a3a33;">① <code style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">node --test tests/color_mode_switch.test.mjs</code>，再跑浏览器回归页，确认开、关都无闪。</p>
+        <p style="margin: 0 0 5px; font-size: 10.5px; line-height: 1.7; color: #3a3a33;">② 截一张真实站点：色板取 body 底、正文、链接、图片各一处，比对上面两列。</p>
+        <p style="margin: 0; font-size: 10.5px; line-height: 1.7; color: #3a3a33;">③ 站点需覆盖：纯白底、#fafafa 底、#121212 暗底、带 self dark mode 的页面。</p>
+      </div>
+      <div>
+        <p style="margin: 0 0 9px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .1em; color: #7c7a70;">可调范围</p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span style="font-size: 10px; color: #6c6a61;">暗 C</span>
+            <span style="width: 34px; height: 22px; border-radius: 4px; background: #0f0f0f; box-shadow: inset 0 0 0 1px #00000026;"></span><span style="margin-left: 2px; font: 9px/1 ui-monospace, Menlo, monospace; color: #6c6a61;">0.88</span>
+            <span style="width: 34px; height: 22px; border-radius: 4px; background: #0d0d0d; box-shadow: inset 0 0 0 1px #00000026;"></span><span style="margin-left: 2px; font: 9px/1 ui-monospace, Menlo, monospace; color: #6c6a61;">0.90</span>
+            <span style="width: 34px; height: 22px; border-radius: 4px; background: #0a0a0a; box-shadow: inset 0 0 0 1px #00000026;"></span><span style="margin-left: 2px; font: 9px/1 ui-monospace, Menlo, monospace; color: #6c6a61;">0.92</span>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span style="font-size: 10px; color: #6c6a61;">亮 B</span>
+            <span style="width: 34px; height: 22px; border-radius: 4px; background: #f2f2f2; box-shadow: inset 0 0 0 1px #0000001f;"></span><span style="margin-left: 2px; font: 9px/1 ui-monospace, Menlo, monospace; color: #6c6a61;">1.02</span>
+            <span style="width: 34px; height: 22px; border-radius: 4px; background: #f6f6f6; box-shadow: inset 0 0 0 1px #0000001f;"></span><span style="margin-left: 2px; font: 9px/1 ui-monospace, Menlo, monospace; color: #6c6a61;">1.04</span>
+            <span style="width: 34px; height: 22px; border-radius: 4px; background: #fbfbfb; box-shadow: inset 0 0 0 1px #0000001f;"></span><span style="margin-left: 2px; font: 9px/1 ui-monospace, Menlo, monospace; color: #6c6a61;">1.06</span>
+          </div>
+        </div>
+        <p style="margin: 9px 0 0; font-size: 10.5px; line-height: 1.7; color: #6c6a61;">取舍：暗向调深，正文跟着变暗、卡片层差收窄；亮向调白，卡片层差收窄。对比度敏感用户的 <code style="font-family: ui-monospace, Menlo, monospace; font-size: 10px;">prefers-contrast: more</code> 分支未做，留作后续。</p>
+      </div>
+    </section>
+  </div>
+  <p style="margin: auto 0 0; border-top: 1px solid #e3e1d9; padding-top: 9px; font: 10px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .08em; color: #7c7a70;">Chromium 120+ · 纯 filter 方案 · 不覆盖站点颜色变量</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":1080}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

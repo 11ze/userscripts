@@ -1,0 +1,31 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-12-02T13:22:00Z" },
+  "title": "亮暗色切换 · 配色重设",
+  "launch": { "view": "canvas" },
+  "pages": [
+    { "id": "p1", "name": "对照" },
+    { "id": "p2", "name": "阅读与细节" },
+    { "id": "p3", "name": "规范" }
+  ],
+  "boards": {
+    "compare-light-dark.dc.html": { "x": 0, "y": 0, "w": 1120, "h": 1100, "title": "亮页 → 暗色", "page": "p1", "radius": 6 },
+    "compare-dark-light.dc.html": { "x": 1200, "y": 0, "w": 1120, "h": 1100, "title": "暗页 → 亮色", "page": "p1", "radius": 6 },
+    "reading-dark.dc.html": { "x": 0, "y": 1220, "w": 820, "h": 1180, "title": "长文阅读样张（暗色）", "page": "p2", "radius": 6 },
+    "details-light.dc.html": { "x": 900, "y": 1220, "w": 820, "h": 1180, "title": "组件细节（亮色）", "page": "p2", "radius": 6 },
+    "spec.dc.html": { "x": 0, "y": 2520, "w": 1180, "h": 1080, "title": "调色规范", "page": "p3", "radius": 6 }
+  },
+  "order": [
+    "compare-light-dark.dc.html",
+    "compare-dark-light.dc.html",
+    "reading-dark.dc.html",
+    "details-light.dc.html",
+    "spec.dc.html"
+  ],
+  "notes": {
+    "n-p1": { "x": 0, "y": -260, "text": "对照：同一张页面，两种调色", "kind": "title1", "maxW": 2320, "page": "p1" },
+    "n-p2": { "x": 0, "y": 960, "text": "结果：长文与组件", "kind": "title1", "maxW": 1720, "page": "p2" },
+    "n-p3": { "x": 0, "y": 2260, "text": "规范：链与色板", "kind": "title1", "maxW": 1180, "page": "p3" }
+  },
+  "designSystems": []
+}

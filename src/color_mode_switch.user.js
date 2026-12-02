@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         亮暗色切换
 // @namespace    https://github.com/11ze
-// @version      0.1.8
-// @description  2026-11-20 切换按钮补 aria-label、空 alt 与键盘焦点环；2026-11-11 采集冻结+解冻前逐元素落定+补偿链剥离，transition:filter 站点原滤镜不被污染、启停不闪
+// @version      0.2.0
+// @description  2026-12-02 按页面基底分向调色：暗向 contrast(.9)+saturate(.92)、亮向 brightness(1.04)，媒体补偿按链求逆、DOM 就绪后纠偏，补选区与字重平滑；2026-11-20 切换按钮补 aria-label、空 alt 与键盘焦点环
 // @author       11ze
 // @match        *://*/*
 // @run-at       document-start
@@ -18,9 +18,47 @@
 
   const STORAGE_KEY = '11ze_color_mode_switch_reverse_color_mode';
   const TOGGLE_CONTAINER_ID = '11ze-reverse-color-mode-toggle-container';
-  const PAGE_FILTER = 'invert(1) hue-rotate(180deg) contrast(0.95)';
-  // 逆序补偿页面滤镜；极端高光与阴影受色域裁切限制，无法完全恢复。
-  const MEDIA_FILTER = 'contrast(1.0526315789473684) hue-rotate(180deg) invert(1)';
+  // 一页只走一条链：亮页反相成暗色，暗页反相成亮色。
+  // invert + contrast 族的输出恒以 0.5 为中心，暗底反相的上限只有 1−L——
+  // 单链既压不白底（#fff 只到 #0d0d0d），也抬不起暗底（#121212 最亮只到 #ededed）。
+  const PAGE_CHAINS = {
+    dark: 'invert(1) hue-rotate(180deg) contrast(0.9) saturate(0.92)',
+    light: 'invert(1) hue-rotate(180deg) brightness(1.04)',
+  };
+
+  /**
+   * 媒体补偿 = 页面链的逆：顺序反转，每层取倒数（contrast→1/C，saturate→1/S）。
+   * 逆链不手抄，改页面链时补偿跟着变。
+   */
+  function invertFilterChain(chain) {
+    const tokens = [...chain.matchAll(/([\w-]+)\(([^)]*)\)/g)].map(([, name, body]) => ({ name, body }));
+    return tokens.reverse().map(({ name, body }) => {
+      const amount = Number.parseFloat(body);
+      if (name === 'invert') return `invert(${amount})`;
+      if (name === 'hue-rotate') return `hue-rotate(${amount}deg)`;
+      if (name === 'contrast') return `contrast(${1 / amount})`;
+      if (name === 'saturate') return `saturate(${1 / amount})`;
+      if (name === 'brightness') return `brightness(${1 / amount})`;
+      return `${name}(${body})`;
+    }).join(' ');
+  }
+
+  const TUNING = {
+    dark: {
+      page: PAGE_CHAINS.dark,
+      media: invertFilterChain(PAGE_CHAINS.dark),
+      // 选区源色按链预反算：#97bdf7 → 反相后 #2f4f7f，黑字 → #f2
+      selection: '#97bdf7',
+      selectionInk: '#000',
+    },
+    light: {
+      page: PAGE_CHAINS.light,
+      media: invertFilterChain(PAGE_CHAINS.light),
+      // #162944 → 反相后 #cfe3ff，#dbeafa → #0b1a2b
+      selection: '#162944',
+      selectionInk: '#dbeafa',
+    },
+  };
   const MEDIA_SELECTOR = 'img, video, iframe, canvas, svg';
   const ORIGINAL_FILTER_PROPERTY = '--11ze-original-filter';
 
@@ -59,19 +97,85 @@
     `;
   }
 
+  function srgbToLinear(channel) {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }
+
+  function relativeLuminance(red, green, blue) {
+    return 0.2126 * srgbToLinear(red) + 0.7152 * srgbToLinear(green) + 0.0722 * srgbToLinear(blue);
+  }
+
+  function lightnessLuminance(lightness) {
+    return lightness <= 0 ? 0 : lightness ** 3;
+  }
+
+  /**
+   * 计算后颜色 → { luminance, alpha }；无法解析返回 null。
+   * 要认 oklch()/oklab()/lab()/lch()/color(srgb …)：Tailwind v4 的 bg-white 就是 oklch(1 0 0)，
+   * getComputedStyle 会原样吐回来，只解析 rgb() 会漏判。
+   */
+  function parseColor(value) {
+    if (!value) return null;
+    const text = String(value).trim();
+    if (text === 'transparent') return { luminance: 0, alpha: 0 };
+
+    const fromChannels = (body, scale = 1) => {
+      const parts = body.split(/[,\s/]+/).filter(Boolean).map(Number);
+      if (parts.length < 3 || !parts.slice(0, 3).every(Number.isFinite)) return null;
+      const alpha = parts.length > 3 ? parts[3] : 1;
+      if (!Number.isFinite(alpha)) return null;
+      const [red, green, blue] = parts.slice(0, 3).map((channel) => channel * scale);
+      return { luminance: relativeLuminance(red, green, blue), alpha: Math.min(1, Math.max(0, alpha)) };
+    };
+
+    let match = text.match(/^rgba?\(([^)]+)\)$/i);
+    if (match) return fromChannels(match[1]);
+
+    match = text.match(/^color\(\s*srgb\s+([^)]+)\)$/i);
+    if (match) return fromChannels(match[1], 255);
+
+    // 感知亮度 L 立方近似相对亮度，够判断「这是亮页还是暗页」；oklab 的 L 是 0～1，lab 是 0～100
+    match = text.match(/^(?:oklab|oklch)\(\s*([\d.]+)(%?)/i);
+    if (match) return { luminance: lightnessLuminance(Number(match[1]) / (match[2] ? 100 : 1)), alpha: 1 };
+    match = text.match(/^(?:lab|lch)\(\s*([\d.]+)(%?)/i);
+    if (match) return { luminance: lightnessLuminance(Number(match[1]) / 100), alpha: 1 };
+    return null;
+  }
+
+  /**
+   * 判向：html 先铺在画布白底上，body 再叠上去，半透明也不漏判。
+   * document-start 时 body 还不存在，只能按亮页兜底；DOM 就绪后由 refreshTuning() 纠偏。
+   */
+  function pickTuning() {
+    let luminance = 1; // 画布默认白
+    for (const element of [document.documentElement, document.body]) {
+      if (!element) continue;
+      let color;
+      try {
+        color = parseColor(getComputedStyle(element).backgroundColor);
+      } catch {
+        color = null;
+      }
+      if (color) luminance = color.luminance * color.alpha + luminance * (1 - color.alpha);
+    }
+    return luminance > 0.5 ? TUNING.dark : TUNING.light;
+  }
   /**
    * 反转样式表：整页反转、媒体与自挂按钮二次反转抵消、
    * 逃生舱元素仅清除自身 filter（CSS filter 下子树无法脱离整页反转）
    */
-  function buildReverseColorCss() {
+  function buildReverseColorCss(tuning = TUNING.dark) {
     return `
       html {
-        filter: ${PAGE_FILTER} !important;
+        filter: ${tuning.page} !important;
+        /* 反相后的浅色字会显得更粗；灰度抗锯齿顺手去掉子像素彩色边 */
+        -webkit-font-smoothing: antialiased;
       }
 
       img, video, iframe, canvas, svg,
       [id='${TOGGLE_CONTAINER_ID}'] {
-        filter: var(--11ze-original-filter, ) ${MEDIA_FILTER} !important;
+        filter: var(--11ze-original-filter, ) ${tuning.media} !important;
       }
 
       /* 容器已带二次反转，容器内 img 再被上面的媒体规则命中会叠成三层（奇数）反转，白色图标变黑底黑字 */
@@ -102,6 +206,12 @@
         filter: var(--11ze-original-filter, none) !important;
       }
 
+      /* 选区：源色按链预反算，反相后才是屏幕上的颜色；不覆盖则浅蓝选区反相成深色块 */
+      ::selection {
+        background: ${tuning.selection} !important;
+        color: ${tuning.selectionInk} !important;
+      }
+
       /* 按钮只在反转开启时显示：白线 + 黑带双环，亮暗页都看得见；
          box-shadow 用 !important 压过按钮内联的常态阴影，失焦后自动恢复 */
       [id='11ze-reverse-color-mode-toggle-button']:focus-visible {
@@ -118,7 +228,7 @@
   const ICON_SUN_DATA_URI =
     'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSIjZmZmIiBkPSJNMTIgMjJjNS41MjMgMCAxMC00LjQ3NyAxMC0xMGMwLS40NjMtLjY5NC0uNTQtLjkzMy0uMTQzYTYuNSA2LjUgMCAxIDEtOC45MjQtOC45MjRDMTIuNTQgMi42OTMgMTIuNDYzIDIgMTIgMkM2LjQ3NyAyIDIgNi40NzcgMiAxMnM0LjQ3NyAxMCAxMCAxMCIvPjwvc3ZnPg==';
 
-  // 定稿「墨盘」（designs/color-mode-switch/ 方向 A，2026-10-31）：
+  // 定稿「墨盘」（展示页 site/color-mode-switch/ 方向 A，2026-10-31）：
   // 黑底发丝描边补暗页隐身（黑底唯一隐身场景是反转后暗页——亮站转暗，罕用），
   // hover 三联动（上浮/描边亮/浮字），常态全不透明（0.7 会把描边压没）
   const STYLES = {
@@ -219,6 +329,7 @@
   }
 
   let isReverseColorMode = readState(localStorage);
+  let activeTuning = TUNING.dark;
   let reverseColorModeStyle = null;
   let captureFreezeStyle = null;
   let toggleButtonElement = null;
@@ -242,22 +353,44 @@
     });
   }
 
-  // 补偿链签名：按容差识别尾部重复的 contrast→hue-rotate→invert 有序三元组。
-  // computed 会把常量舍入为 6 位有效数字（contrast(1.05263)），过渡插值近终点
-  // 还会产生漂移（contrast(1.05259) hue-rotate(179.867deg) invert(0.999261)，99.9% 插值点）；
+  // 补偿链签名：末端重复出现的就是自己的补偿（两条链各一种形状）。
+  // 形状从 TUNING 的逆链直接生成，改链不会让剥离静默失效。
+  // computed 会把常量舍入、过渡插值近终点还会漂移，所以要容差；
   // 站点暗色常用的 invert(1) hue-rotate(180deg) 顺序不同，不会被误剥。
-  const COMPENSATION_CHAIN_PATTERN = /(?:^| )contrast\((\d+(?:\.\d+)?)\) hue-rotate\((\d+(?:\.\d+)?)deg\) invert\((\d+(?:\.\d+)?)\)$/;
+  function buildCompensationMatcher(media) {
+    const tokens = [...media.matchAll(/([\w-]+)\(([^)]*)\)/g)].map(([, name, body]) => ({
+      name,
+      amount: Number.parseFloat(body),
+      hasDegrees: body.includes('deg'),
+    }));
+    const body = tokens
+      .map(({ name, hasDegrees }) => `${name}\\(${hasDegrees ? '(\\d+(?:\\.\\d+)?)deg' : '(\\d+(?:\\.\\d+)?)'}\\)`)
+      .join(' ');
+    return {
+      pattern: new RegExp(`(?:^| )${body}$`),
+      expected: tokens.map(({ amount }) => amount),
+      // 容差覆盖舍入与漂移；色相角度放宽到 1deg
+      tolerance: tokens.map(({ name }) => (name === 'hue-rotate' ? 1 : 0.002)),
+    };
+  }
+
+  const COMPENSATION_MATCHERS = Object.values(TUNING).map(({ media }) => buildCompensationMatcher(media));
 
   function stripCompensationChains(filterValue) {
     // var() 引用（模板字面量）不是 computed 展开链，原样返回
     if (!filterValue || filterValue.includes('var(')) return filterValue;
     let value = filterValue;
-    while (value) {
-      const match = value.match(COMPENSATION_CHAIN_PATTERN);
-      // 容差覆盖舍入与漂移；contrast 目标值与 MEDIA_FILTER 同源（1/0.95）
-      if (!match || Math.abs(Number(match[1]) - 1.0526315789473684) > 0.002 ||
-          Math.abs(Number(match[2]) - 180) > 1 || Math.abs(Number(match[3]) - 1) > 0.002) break;
-      value = value.slice(0, match.index).trimEnd();
+    let stripped = true;
+    while (stripped) {
+      stripped = false;
+      for (const { pattern, expected, tolerance } of COMPENSATION_MATCHERS) {
+        const match = value.match(pattern);
+        if (!match) continue;
+        const numbers = match.slice(1).map(Number);
+        if (!numbers.every((number, index) => Math.abs(number - expected[index]) <= tolerance[index])) continue;
+        value = value.slice(0, match.index).trimEnd();
+        stripped = true;
+      }
     }
     return value;
   }
@@ -320,7 +453,7 @@
           element !== document.fullscreenElement &&
           !element.matches('svg svg, .reverse-color-mode-ignore, :fullscreen *') &&
           !(element.matches('img') && element.closest(`[id='${TOGGLE_CONTAINER_ID}']`));
-        const appliedFilter = compensate ? `var(--11ze-original-filter, ) ${MEDIA_FILTER}` : 'var(--11ze-original-filter, none)';
+        const appliedFilter = compensate ? `var(--11ze-original-filter, ) ${activeTuning.media}` : 'var(--11ze-original-filter, none)';
         element.style.setProperty('filter', appliedFilter, 'important');
         mediaStyles.set(element, { lastStyle: element.getAttribute('style'), inlineFilter, priority, appliedFilter });
       }
@@ -401,6 +534,20 @@
     updateToggleButton();
   }
 
+  /**
+   * 加载期纠偏：document-start 时 body 还不存在，判向只能按亮页兜底；
+   * DOM 就绪后再按真实基底判一次，暗站点在这里切到亮向链。
+   * 只在判向确实变了时换链（亮页主场景不触发，不会多一次落定）。
+   */
+  function refreshTuning() {
+    if (!reverseColorModeStyle) return;
+    const tuning = pickTuning();
+    if (tuning === activeTuning) return;
+    activeTuning = tuning;
+    reverseColorModeStyle.textContent = buildReverseColorCss(activeTuning);
+    updateMediaStyles(document);
+  }
+
   function createToggleButton() {
     const buttonContainer = createEl('div', STYLES.container, {
       id: TOGGLE_CONTAINER_ID,
@@ -465,7 +612,9 @@
   function applyReverseColorMode() {
     if (reverseColorModeStyle) return;
 
-    reverseColorModeStyle = GM_addStyle(buildReverseColorCss());
+    // 开启时按基底选链；document-start 读不到 body 时按亮页兜底，DOM 就绪后 refreshTuning() 纠偏
+    activeTuning = pickTuning();
+    reverseColorModeStyle = GM_addStyle(buildReverseColorCss(activeTuning));
     captureFreezeStyle = GM_addStyle(buildCaptureFreezeCss());
     captureFreezeStyle.disabled = true;
     observeMedia();
@@ -503,13 +652,20 @@
       buildCaptureFreezeCss,
       ICON_SUN_DATA_URI,
       STORAGE_KEY,
+      TUNING,
+      pickTuning,
+      parseColor,
+      invertFilterChain,
     };
   }
 
   init();
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mountToggleButton);
+    document.addEventListener('DOMContentLoaded', function () {
+      mountToggleButton();
+      refreshTuning();
+    });
   } else {
     mountToggleButton();
   }
