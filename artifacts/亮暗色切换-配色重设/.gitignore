@@ -1,6 +1,7 @@
-_agent/
-history/
-.artifact*
-.sharing.json
-*.log
-.DS_Store
+# Open Artifact 运行产物只留在本机：版本历史、请求通道与本机注册记录都不入库。
+# 设计系统内容在 project/，随仓库走。
+/*
+!/.gitignore
+!/project/
+# 画板引用的上传在 _blobs/，随仓库走。
+!/_blobs/
