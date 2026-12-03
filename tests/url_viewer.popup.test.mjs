@@ -28,7 +28,14 @@ function makeEl(tag, onFocus) {
     value: '',
     title: '',
     focused: false,
-    innerHTML: '',
+    // 模拟启用 require-trusted-types-for 'script' 的宿主页：innerHTML 写入被拦，
+    // 脚本 match 所有站点，必须在这样的文档里也能打开弹窗
+    get innerHTML() {
+      return '';
+    },
+    set innerHTML(value) {
+      throw new Error("This document requires 'TrustedHTML' assignment. The action has been blocked.");
+    },
     style: {},
     children: [],
     listeners: {},
@@ -153,6 +160,11 @@ function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } 
   const body = makeEl('body', setActive);
   const document = {
     createElement: (tag) => makeEl(tag, setActive),
+    createElementNS: (namespaceURI, tag) => {
+      const el = makeEl(tag, setActive);
+      el.namespaceURI = namespaceURI;
+      return el;
+    },
     getElementById: (id) =>
       body.children.find((child) => child.id === id) ?? null,
     addEventListener(type, handler) {
@@ -292,6 +304,22 @@ test('弹窗语义：role=dialog、aria-label，打开后焦点落在关闭钮',
   assert.equal(popup.getAttribute('role'), 'dialog');
   assert.equal(popup.getAttribute('aria-label'), '网址参数');
   assert.equal(viewer.findCloseButton(popup).focused, true);
+});
+
+test('Trusted Types 页面：图标不经 innerHTML，用 SVG 命名空间节点构建', () => {
+  const viewer = loadScript();
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  const svg = findDescendant(popup, (el) => el.tagName === 'svg');
+
+  assert.ok(svg, '弹窗缺少 SVG 图标');
+  assert.equal(svg.namespaceURI, 'http://www.w3.org/2000/svg');
+  assert.equal(svg.getAttribute('viewBox'), '0 0 24 24');
+  assert.ok(
+    findDescendant(svg, (el) => el.tagName === 'path'),
+    'SVG 图标缺少 path 子节点'
+  );
 });
 
 test('Esc 关闭弹窗并摘除 click 监听器', () => {

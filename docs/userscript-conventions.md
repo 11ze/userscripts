@@ -17,6 +17,7 @@
 - **样式常量（COLORS / STYLES）**：统一管理颜色、动画配置，避免硬编码
 - **工具函数**：提取 `setStyles`、`setHover`、`createEl` 最小工具集（各脚本自带一份，自最相近的脚本复制）
 - **hover 优先 CSS**：能用 `:hover`、`:focus-visible` 或状态类表达的样式写进 `GM_addStyle`；`setHover` 只留给需要 JS 计算的场景（url_viewer v0.6.0 起不再使用）
+- **不用 innerHTML 写 HTML**：脚本注入的站点可能启用 Trusted Types（`require-trusted-types-for 'script'`），`innerHTML` 赋值会被拦并抛错；组件用 `createEl` 构建，SVG 用 `document.createElementNS` 逐节点建（url_viewer v0.6.1 图标事故）
 - **优先使用 CSS**：`white-space`、`display` 等 CSS 替代频繁 DOM 操作，CSS 动画替代 JS 动画
 - **复用现有 CSS 类**：添加新组件时先搜索现有类名（如 `.log-11ze-*`）
 - **z-index**：Toast/弹窗用高 z-index 避开站点 UI；多个弹窗互相遮挡时用递增 z-index 保证后弹在上

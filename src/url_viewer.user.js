@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         查看网址
 // @namespace    https://github.com/11ze
-// @version      0.6.0
-// @description  2026-12-02 弹窗重设计：顶部居中面板、逐行编辑与未保存状态、多段嵌套树、深色模式、复制完整地址与新图标；2026-11-20 弹窗补 role=dialog、Esc 关闭、焦点入钮与归还；2026-11-11 按 URL 编码层级解析与重建参数，保留嵌套路由编辑，避免编码分隔符与加号改变原义
+// @version      0.6.1
+// @description  2026-12-03 修复 Trusted Types 页面 innerHTML 被拦导致弹窗打不开（图标改 SVG 命名空间节点构建）；2026-12-02 弹窗重设计：顶部居中面板、逐行编辑与未保存状态、多段嵌套树、深色模式、复制完整地址与新图标；2026-11-20 弹窗补 role=dialog、Esc 关闭、焦点入钮与归还；2026-11-11 按 URL 编码层级解析与重建参数，保留嵌套路由编辑，避免编码分隔符与加号改变原义
 // @author       11ze
 // @license      MIT
 // @match        *://*/*
@@ -18,16 +18,40 @@
   const FONT_SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif';
   const FONT_MONO = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace';
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  // 图标按 [标签, 属性] 描述，createIcon 用 createElementNS 逐节点构建：
+  // 脚本 match 所有站点，部分宿主页启用 require-trusted-types-for 'script'，
+  // 拼字符串写 innerHTML 会被拦截，整个弹窗都建不出来
   const ICONS = {
-    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-    chevron: '<path d="m6 9 6 6 6-6"/>',
-    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
-    close: '<path d="M18 6 6 18M6 6l12 12"/>',
-    pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-    check: '<path d="M20 6 9 17l-5-5"/>',
-    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v1"/>',
-    arrow: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
-    unlink: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/><line x1="4" y1="4" x2="20" y2="20"/>',
+    link: [
+      ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }],
+      ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }],
+    ],
+    chevron: [['path', { d: 'm6 9 6 6 6-6' }]],
+    copy: [
+      ['rect', { x: '9', y: '9', width: '11', height: '11', rx: '2' }],
+      ['path', { d: 'M5 15V5a2 2 0 0 1 2-2h10' }],
+    ],
+    close: [['path', { d: 'M18 6 6 18M6 6l12 12' }]],
+    pencil: [
+      ['path', { d: 'M12 20h9' }],
+      ['path', { d: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z' }],
+    ],
+    check: [['path', { d: 'M20 6 9 17l-5-5' }]],
+    undo: [
+      ['path', { d: 'M9 14 4 9l5-5' }],
+      ['path', { d: 'M4 9h10a6 6 0 0 1 6 6v1' }],
+    ],
+    arrow: [
+      ['path', { d: 'M7 17 17 7' }],
+      ['path', { d: 'M7 7h10v10' }],
+    ],
+    unlink: [
+      ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }],
+      ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }],
+      ['line', { x1: '4', y1: '4', x2: '20', y2: '20' }],
+    ],
   };
 
   // ==================== 样式 ====================
@@ -652,7 +676,21 @@
   function createIcon(name, size, strokeWidth) {
     const wrap = createEl('span', { display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' });
     wrap.setAttribute('aria-hidden', 'true');
-    wrap.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + strokeWidth + '" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', String(strokeWidth));
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    for (const [tag, attrs] of ICONS[name]) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      svg.appendChild(node);
+    }
+    wrap.appendChild(svg);
     return wrap;
   }
 

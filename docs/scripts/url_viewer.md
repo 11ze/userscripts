@@ -15,6 +15,7 @@
 - **主题跟系统、不跟页面**：颜色收进弹窗作用域 CSS 变量，`GM_addStyle` 里用 `prefers-color-scheme: dark` 覆盖；深色下主按钮与 toast 反色（浅底深字），避免黑上黑。宿主页样式会透进弹窗（example.com 居中排版实测把参数行挤到居中），根上固定 `font-family` / `text-align: left` / `line-height`，并用根类作用域重置 `box-sizing`；不做按页面底色取主题。
 - **状态样式全走 CSS**：行 hover 底色与 2px 指示条、脏行底色、脏点显隐、铅笔/小按钮/底栏按钮的 hover 都在 `GM_addStyle` 里；这些元素的颜色不写成内联（内联会压死 hover），编辑输入框的高亮边框与 ring 除外。深度卡片与段头圆点的颜色走变量，避免在 5 个渲染函数里硬编码。
 - **图标**：面板头部是浅靛蓝 link 图标块；脚本 `@icon` 用同一 link 路径的反色版本（靛蓝圆角方块 + 显式白描边，不用 currentColor，16px 仍可辨）。
+- **图标与 Trusted Types**：脚本 match 所有站点，部分宿主页启用 `require-trusted-types-for 'script'`，`innerHTML` 赋值会被拦（v0.6.1 前 `createIcon` 拼 SVG 串，整个弹窗建不出来）。图标改由 `document.createElementNS('http://www.w3.org/2000/svg', ...)` 逐节点构建，`ICONS` 用 `[标签, 属性]` 描述而非标记串；不要再引入 HTML 字符串拼接。
 - **验证**：`node --test tests/url_viewer.url.test.mjs tests/url_viewer.popup.test.mjs`、`node --test tests/repo.test.mjs`。UI 定稿设计稿：`artifacts/查看网址-弹窗重设计`（画布 states 页 5 张）；可交互站点原型：`site/url-viewer/`（已按本轮重设计重建，场景与明暗可切）。
 
-浏览器验证：打开 `https://example.com/?q=a%26b%3Dc&lang=C%2B%2B&tag=a%23b`，菜单打开，检查值为 `a&b=c`、`C++`、`a#b`；点铅笔改一个值、Enter，确认脏点与「1 处修改」，点应用并跳转，地址参数含义应保持。另用设计稿三段 URL 检查卡片深度与 `#` 节点；用 JVS 的编码 iframe 路由改内部一个参数，确认应用后的 `src` 仍是完整内部 URL；用无参数 URL 检查空态；切系统亮暗；用 20 个参数的地址确认头部/底部固定、列表滚动。
+浏览器验证：打开 `https://example.com/?q=a%26b%3Dc&lang=C%2B%2B&tag=a%23b`，菜单打开，检查值为 `a&b=c`、`C++`、`a#b`；点铅笔改一个值、Enter，确认脏点与「1 处修改」，点应用并跳转，地址参数含义应保持。另用设计稿三段 URL 检查卡片深度与 `#` 节点；用 JVS 的编码 iframe 路由改内部一个参数，确认应用后的 `src` 仍是完整内部 URL；用无参数 URL 检查空态；切系统亮暗；用 20 个参数的地址确认头部/底部固定、列表滚动。在启用 Trusted Types 的站点（如 youtube.com）打开弹窗，确认控制台无 `TrustedHTML` 报错、图标显示完整。
