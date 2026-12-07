@@ -2565,4 +2565,26 @@ test('合并：B 站与豆瓣条目页仍提供搜索，且不创建 AGE 数据'
     assert.equal(styles[0], styles[1]);
     assert.equal(styles[1], styles[2]);
   });
+
+  test('存储兼容锁：@namespace 与全部存储键保持兼容', () => {
+    assert.match(source, /\/\/\s*@namespace\s+https:\/\/github\.com\/11ze\b/);
+    for (const key of [
+      'agedmBlockedNames',
+      'agedm-blocked-11ze',
+      'agedmDoubanRatings',
+      'agedm-douban-ratings-11ze',
+      'agedmRatingPromptChoices',
+      'agedmEnabled',
+    ]) {
+      assert.ok(source.includes(`'${key}'`), `存储键 ${key} 不可改名`);
+    }
+  });
+
+  test('装配表契约：搜索入口主循环不得含 site === 分支', () => {
+    const start = source.indexOf('const setup = SITE_SETUP[site];');
+    const end = source.indexOf('window.__ANIME_SEARCH_TEST__', start);
+    assert.ok(start > 0 && end > start, '未找到 SITE_SETUP 主循环区间');
+    const loopSlice = source.slice(start, end);
+    assert.doesNotMatch(loopSlice, /\bsite\s*[!=]==?\s*['"]/, '站点差异只准写在 SITE_SETUP 条目里');
+  });
 }

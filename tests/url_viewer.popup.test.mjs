@@ -303,6 +303,11 @@ test('弹窗语义：role=dialog、aria-label，打开后焦点落在关闭钮',
 
   assert.equal(popup.getAttribute('role'), 'dialog');
   assert.equal(popup.getAttribute('aria-label'), '网址参数');
+  assert.equal(
+    popup.getAttribute('aria-modal'),
+    null,
+    '弹窗允许点外部关闭，不设 aria-modal 避免语义矛盾'
+  );
   assert.equal(viewer.findCloseButton(popup).focused, true);
 });
 

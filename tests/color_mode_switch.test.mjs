@@ -259,6 +259,11 @@ test('原生细节：选区按链预反算、文字灰度抗锯齿；根滚动�
       /::-webkit-scrollbar/,
       '改根滚动条会在 macOS 上把叠加滚动条换成常驻经典条、挤占布局，开合时正文跳动',
     );
+    assert.doesNotMatch(
+      css,
+      /\bcolor-scheme\s*:/,
+      '设 color-scheme: dark 会让 UA 控件与未设色正文先按暗色画再被根滤镜反相成浅色，反而错位',
+    );
   }
 });
 
@@ -432,7 +437,7 @@ test('滤镜更新：不采集自己的补偿，保留站点的新值和关闭�
 });
 
 // 纵深防御：内联 filter 若被写回 computed 展开链（写入方不限），尾部带脚本补偿，
-// 采集时若不剥离，每轮重算链叠一层（闪、卡、负片）。见 docs/scripts/color_mode_switch.md。
+// 采集时若不剥离，每轮重算链叠一层（闪、卡、负片）。
 const EXPANDED_CHAIN_ROUNDED = ' saturate(1.08696) contrast(1.11111) hue-rotate(180deg) invert(1)';
 const EXPANDED_CHAIN_DRIFT = ' saturate(1.0869) contrast(1.11103) hue-rotate(179.867deg) invert(0.999261)';
 const EXPANDED_CHAIN_LIGHT = ' brightness(0.96154) hue-rotate(180deg) invert(1)';
@@ -506,7 +511,6 @@ test('补偿链签名不误剥：站点自带 invert+hue-rotate 暗色滤镜原�
 // weekly.tw93.fun 第二轮排查定案：站点 .card-cover 带 transition:filter，采集周期内
 // 恢复/重挂会让过渡反复重定向，飞行中的 getComputedStyle 返回插值中间值（实测
 // contrast(1.0314) hue-rotate(107.384deg) invert(0.596579) ≈ 59.6% 插值点）被采为站点原值。
-// 见 docs/scripts/color_mode_switch.md 采集冻结条目。
 test('采集冻结：读取期间过渡被禁用，读取后恢复且不残留', () => {
   const photo = createElementStub('img');
   const sandbox = loadScriptSandbox({ media: [photo] });
