@@ -6,7 +6,7 @@
 // @author       11ze
 // @match        *://*/*
 // @noframes
-// @icon         https://dev.azure.com/favicon.ico
+// @icon         https://azure.microsoft.com/favicon.ico
 // @license      MIT
 // ==/UserScript==
 
