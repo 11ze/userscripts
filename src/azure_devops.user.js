@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Azure DevOps
+// @name         Azure DevOps 优化
 // @namespace    https://github.com/11ze
 // @version      0.0.7
 // @description  2026-12-08 加载时识别 ADO 页面；提交页 tag 改用主题强调色，Ctrl+滚轮平移 Monaco

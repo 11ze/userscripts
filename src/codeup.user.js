@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Codeup
+// @name         Codeup 优化
 // @namespace    https://github.com/11ze
 // @version      0.0.9
 // @description  2026-11-25 复用提交标签匹配结果，缓存或提交变化时刷新徽章

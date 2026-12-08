@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         bilibili
+// @name         哔哩哔哩优化
 // @namespace    https://github.com/11ze
 // @version      0.0.22
 // @description  2026-11-22 保留直播标题右侧福袋入口
