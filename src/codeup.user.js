@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         阿里云效代码管理
+// @name         Codeup
 // @namespace    https://github.com/11ze
 // @version      0.0.9
 // @description  2026-11-25 复用提交标签匹配结果，缓存或提交变化时刷新徽章
@@ -88,7 +88,7 @@
     } catch (error) {
       if (!corruptWarned) {
         corruptWarned = true;
-        console.warn('「阿里云效代码管理」本地标签数据损坏，已按空数据继续：', error);
+        console.warn('「Codeup」本地标签数据损坏，已按空数据继续：', error);
       }
       return {};
     }
@@ -107,7 +107,7 @@
     } catch (error) {
       if (!writeWarned) {
         writeWarned = true;
-        console.warn('「阿里云效代码管理」本地标签写入失败，本轮数据未保存：', error);
+        console.warn('「Codeup」本地标签写入失败，本轮数据未保存：', error);
       }
     }
   }
@@ -267,7 +267,7 @@
       try {
         operation();
       } catch (error) {
-        console.error('「阿里云效代码管理」' + operation.name + ' 运行错误：');
+        console.error('「Codeup」' + operation.name + ' 运行错误：');
         console.error(error);
       }
     }
