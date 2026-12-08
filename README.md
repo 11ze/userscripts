@@ -33,3 +33,15 @@ AGE 更新列表屏蔽与名单管理、豆瓣评分记录与展示，以及 AGE
 ### [改善 JVS 开发体验](https://openuserjs.org/scripts/11ze/%E6%94%B9%E5%96%84_JVS_%E5%BC%80%E5%8F%91%E4%BD%93%E9%AA%8C)
 
 JVS 低代码平台综合增强：设计器（逻辑/表单/列表/流程）操作与展示增强、应用中心星标与过滤、日志查询、画布滚轮平移等。
+
+### [Azure DevOps](https://openuserjs.org/scripts/11ze/Azure_DevOps)
+
+自动识别 Azure DevOps 页面后启用；提交页标签改用主题强调色，Ctrl+滚轮平移 Monaco 编辑器。
+
+### [bilibili](https://openuserjs.org/scripts/11ze/bilibili)
+
+直播页标题与主播简介补全，清理直播页和动态页的干扰元素。
+
+### [阿里云效代码管理](https://openuserjs.org/scripts/11ze/%E9%98%BF%E9%87%8C%E4%BA%91%E6%95%88%E4%BB%A3%E7%A0%81%E7%AE%A1%E7%90%86)
+
+在提交列表为已打标签的提交显示标签徽章，并加宽分支下拉框。
