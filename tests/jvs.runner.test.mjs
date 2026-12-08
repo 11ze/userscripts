@@ -26,6 +26,26 @@ test('脚本在桩环境完成初始化并暴露 createOperationRunner', () => {
   assert.equal(typeof hooks.createOperationRunner, 'function');
 });
 
+test('非 JVS 页面加载时直接返回：不暴露钩子，也不启动 200ms 轮询', () => {
+  let timerCount = 0;
+  const { hooks } = loadJvsHooks({
+    setInterval() {
+      timerCount += 1;
+      return 1;
+    },
+    document: {
+      getElementsByTagName: () => [],
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener() {},
+    },
+  });
+
+  assert.equal(hooks, undefined);
+  assert.equal(timerCount, 0);
+});
+
 test('普通函数 operation 每 tick 执行', () => {
   const calls = [];
   const { tick, errors } = createTestRunner([
