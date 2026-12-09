@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>查看网址 · 空态</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body {
+    margin: 0;
+    background: #f1f1f4;
+    color: #16161a;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+  .pv-panel { animation: pv-in 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
+  @keyframes pv-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.99); }
+    to { opacity: 1; transform: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .pv-panel { animation: none; } }
+</style>
+</helmet>
+<div style="position: relative; width: 640px; height: 520px; overflow: hidden; background: #f1f1f4;">
+
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: #f4f4f6;">
+    <div style="height: 46px; background: #ffffff; border-bottom: 1px solid rgba(12, 12, 16, 0.07); display: flex; align-items: center; gap: 10px; padding: 0 18px;">
+      <div style="width: 20px; height: 20px; border-radius: 6px; background: #dedee5;"></div>
+      <div style="width: 76px; height: 8px; border-radius: 4px; background: #e6e6ec;"></div>
+      <div style="flex: 1;"></div>
+      <div style="width: 32px; height: 8px; border-radius: 4px; background: #ececf1;"></div>
+      <div style="width: 24px; height: 24px; border-radius: 50%; background: #e6e6ec;"></div>
+    </div>
+    <div style="display: flex; height: 474px;">
+      <div style="width: 168px; flex: none; background: #fafafb; border-right: 1px solid rgba(12, 12, 16, 0.06); padding: 18px 14px; display: flex; flex-direction: column; gap: 14px;">
+        <div style="width: 88px; height: 8px; border-radius: 4px; background: #e8e8ee;"></div>
+        <div style="display: flex; align-items: center; gap: 8px;"><span style="width: 12px; height: 12px; border-radius: 4px; background: #e2e2e9;"></span><span style="width: 74px; height: 7px; border-radius: 4px; background: #ececf1;"></span></div>
+        <div style="display: flex; align-items: center; gap: 8px;"><span style="width: 12px; height: 12px; border-radius: 4px; background: #e2e2e9;"></span><span style="width: 58px; height: 7px; border-radius: 4px; background: #ececf1;"></span></div>
+      </div>
+      <div style="flex: 1; padding: 22px 26px;">
+        <div style="width: 180px; height: 13px; border-radius: 6px; background: #dcdce3;"></div>
+        <div style="margin-top: 10px; width: 320px; height: 8px; border-radius: 4px; background: #e7e7ed;"></div>
+        <div style="margin-top: 8px; width: 280px; height: 8px; border-radius: 4px; background: #ededf2;"></div>
+        <div style="margin-top: 8px; width: 300px; height: 8px; border-radius: 4px; background: #ededf2;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(16, 16, 21, 0.14);"></div>
+
+  <section class="pv-panel" role="dialog" aria-label="网址参数" style="position: absolute; left: 70px; top: 64px; width: 500px; box-sizing: border-box; background: rgba(255, 255, 255, 0.9); -webkit-backdrop-filter: blur(30px) saturate(150%); backdrop-filter: blur(30px) saturate(150%); border: 1px solid rgba(255, 255, 255, 0.72); border-radius: 18px; box-shadow: 0 0 0 1px rgba(12, 12, 16, 0.08), 0 1px 2px rgba(12, 12, 16, 0.04), 0 18px 36px -12px rgba(12, 12, 16, 0.18), 0 48px 90px -30px rgba(12, 12, 16, 0.4); color: #16161a; overflow: hidden;">
+
+    <header style="padding: 15px 14px 0;">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <span aria-hidden="true" style="flex: none; width: 26px; height: 26px; border-radius: 8px; background: #2f4fe0; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(47, 79, 224, 0.3); display: flex; align-items: center; justify-content: center; color: #ffffff;">
+          <svg focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+        </span>
+        <h2 style="flex: 1; margin: 0; font-size: 13.5px; font-weight: 640; letter-spacing: 0.01em;">网址参数</h2>
+        <button aria-label="复制地址" style="flex: none; display: flex; align-items: center; gap: 5px; height: 27px; padding: 0 9px; border: 0; border-radius: 7px; background: none; color: #5f5f68; font-size: 11.5px; font-weight: 600; cursor: pointer;" style-hover="background: #f2f2f5; color: #16161a">
+          <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>
+          复制地址
+        </button>
+        <button aria-label="关闭" style="flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: none; color: #71717a; cursor: pointer; margin-left: -2px;" style-hover="background: #f2f2f5; color: #16161a">
+          <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+        </button>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 4px; margin-top: 11px;">
+        <div style="flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 11px; box-sizing: border-box; border: 1px solid rgba(12, 12, 16, 0.05); border-radius: 10px; background: #f4f4f6; box-shadow: inset 0 1px 2px rgba(12, 12, 16, 0.04); overflow: hidden;">
+          <span style="flex: 1 1 auto; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;"><span style="color: #9a9aa3;">https://</span><span style="color: #16161a; font-weight: 600;">analytics.acme.dev</span><span style="color: #71717a;">/docs/getting-started</span></span>
+        </div>
+      </div>
+    </header>
+
+    <div style="padding: 26px 30px 28px; display: flex; flex-direction: column; align-items: center; text-align: center;">
+      <span aria-hidden="true" style="width: 48px; height: 48px; border-radius: 15px; background: #f4f4f6; border: 1px solid rgba(12, 12, 16, 0.06); box-shadow: inset 0 1px 0 #ffffff; display: flex; align-items: center; justify-content: center; color: #9a9aa3;">
+        <svg focusable="false" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path><path d="M4 4l16 16"></path></svg>
+      </span>
+      <h3 style="margin: 14px 0 0; font-size: 13.5px; font-weight: 640; letter-spacing: 0.01em;">这个地址没有查询参数</h3>
+      <p style="margin: 6px 0 0; max-width: 300px; font-size: 11.5px; line-height: 1.65; color: #71717a;">没有可查看或编辑的键值。</p>
+      <div style="display: flex; align-items: center; gap: 8px; margin-top: 18px;">
+        <button style="height: 32px; padding: 0 13px; border: 1px solid rgba(12, 12, 16, 0.1); border-radius: 8px; background: #ffffff; color: #3f3f46; font-size: 11.5px; font-weight: 620; cursor: pointer;" style-hover="background: #f4f4f6">关闭</button>
+        <button style="display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border: 0; border-radius: 8px; background: #2f4fe0; color: #ffffff; font-size: 11.5px; font-weight: 620; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(47, 79, 224, 0.3);" style-hover="background: #2845c9">
+          <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>
+          复制地址
+        </button>
+      </div>
+    </div>
+
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":520}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

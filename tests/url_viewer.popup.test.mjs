@@ -117,6 +117,18 @@ function findDescendant(root, predicate) {
   return null;
 }
 
+function collectDescendants(root, predicate) {
+  const found = [];
+  const walk = (node) => {
+    for (const child of node.children) {
+      if (predicate(child)) found.push(child);
+      walk(child);
+    }
+  };
+  walk(root);
+  return found;
+}
+
 function countDescendants(root, predicate) {
   let count = 0;
   const walk = (node) => {
@@ -242,6 +254,16 @@ function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } 
       const keydown = docListeners.find((entry) => entry.type === 'keydown');
       keydown.handler({ ctrlKey: true, key: 'u', preventDefault() {} });
     },
+    pressTabOnDocument: (shiftKey = false) => {
+      const keydown = docListeners.find((entry) => entry.type === 'keydown');
+      keydown.handler({
+        key: 'Tab',
+        shiftKey,
+        target: document.activeElement,
+        preventDefault() {},
+        stopPropagation() {},
+      });
+    },
     clickOutside: (target = body) => {
       target.focus();
       const click = docListeners.find((entry) => entry.type === 'click');
@@ -273,12 +295,13 @@ function getInput(popup) {
   return findDescendant(popup, (el) => el.tagName === 'input');
 }
 
-function pressPopupKey(popup, key, target) {
+function pressPopupKey(popup, key, target, options = {}) {
   const handler = popup.listeners.keydown;
   assert.ok(handler, 'popup 上没有 keydown 监听');
   handler({
     key,
     target,
+    shiftKey: Boolean(options.shiftKey),
     preventDefault() {},
     stopPropagation() {},
   });
@@ -305,10 +328,46 @@ test('弹窗语义：role=dialog、aria-label，打开后焦点落在关闭钮',
   assert.equal(popup.getAttribute('aria-label'), '网址参数');
   assert.equal(
     popup.getAttribute('aria-modal'),
-    null,
-    '弹窗允许点外部关闭，不设 aria-modal 避免语义矛盾'
+    'true',
+    '全屏遮罩下用 aria-modal 声明焦点锁在弹窗内'
   );
   assert.equal(viewer.findCloseButton(popup).focused, true);
+});
+
+test('弹窗是模态：Tab 在弹窗内首尾循环', () => {
+  const viewer = loadScript();
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  const buttons = collectDescendants(popup, (el) => el.tagName === 'button');
+  const first = buttons[0];
+  const last = buttons[buttons.length - 1];
+
+  last.focus();
+  pressPopupKey(popup, 'Tab', last);
+  assert.equal(first.focused, true, 'Tab 从最后一项应回到第一项');
+
+  first.focus();
+  pressPopupKey(popup, 'Tab', first, { shiftKey: true });
+  assert.equal(last.focused, true, 'Shift+Tab 从第一项应回到最后一项');
+});
+
+test('焦点掉到页面 body 后，Tab 仍被拉回弹窗', () => {
+  const viewer = loadScript();
+
+  viewer.openFromMenu();
+  const popup = getPopup(viewer);
+  const buttons = collectDescendants(popup, (el) => el.tagName === 'button');
+  const first = buttons[0];
+  const last = buttons[buttons.length - 1];
+
+  viewer.body.focus();
+  viewer.pressTabOnDocument();
+  assert.equal(first.focused, true, '焦点在弹窗外时，Tab 应回到第一项');
+
+  viewer.body.focus();
+  viewer.pressTabOnDocument(true);
+  assert.equal(last.focused, true, '焦点在弹窗外时，Shift+Tab 应回到最后一项');
 });
 
 test('Trusted Types 页面：图标不经 innerHTML，用 SVG 命名空间节点构建', () => {
@@ -335,6 +394,22 @@ test('Esc 关闭弹窗并摘除 click 监听器', () => {
 
   assert.equal(viewer.popupCount(), 0);
   assert.equal(viewer.clickListeners(), 0);
+});
+
+test('遮罩：打开时出现，关闭后一并移除', () => {
+  const viewer = loadScript();
+
+  viewer.openFromMenu();
+  assert.equal(
+    viewer.body.children.filter((child) => hasClass(child, 'pv-scrim')).length,
+    1
+  );
+
+  viewer.pressEscape();
+  assert.equal(
+    viewer.body.children.filter((child) => hasClass(child, 'pv-scrim')).length,
+    0
+  );
 });
 
 test('关闭后焦点还给打开前的元素', () => {
@@ -405,7 +480,7 @@ test('裸 % 的 href：打开不抛 URIError，弹窗照常出现', () => {
 
 // ==================== 查看结构 ====================
 
-test('单段 URL：不渲染 host 段头，只有查询参数与行', () => {
+test('单段 URL：不渲染区段头，直接列出查询参数行', () => {
   const viewer = loadScript({ href: 'https://example.com/p?x=1&y=2' });
 
   viewer.openFromMenu();
@@ -413,7 +488,7 @@ test('单段 URL：不渲染 host 段头，只有查询参数与行', () => {
 
   assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card')), 0);
   assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-seg-head')), 0);
-  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-section')), 1);
+  assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-section')), 0);
   assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-row')), 2);
   assert.equal(
     findDescendant(popup, (el) => hasClass(el, 'pv-url-text')).textContent,
@@ -471,10 +546,10 @@ test('多段无参数路由 #frag：不走空态，按树展示各段无参数',
   assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card')), 1);
   assert.ok(findByText(popup, 'frag'));
   assert.ok(findByText(popup, '无参数'));
-  assert.ok(findByText(popup, '按 # 逐级缩进'));
+  assert.equal(findByText(popup, '共 2 段地址'), null, '页脚不再重复总段数');
 });
 
-test('≥3 深度：复用深度 2 底色，导轨加深', () => {
+test('≥3 深度：统一浅色子卡，序号方块递增', () => {
   const viewer = loadScript({ href: 'https://example.com/p?x=1#a?y=2#b?z=3#c?w=4' });
 
   viewer.openFromMenu();
@@ -483,8 +558,9 @@ test('≥3 深度：复用深度 2 底色，导轨加深', () => {
   assert.equal(countDescendants(popup, (el) => hasClass(el, 'pv-card')), 3);
   const card3 = findDescendant(popup, (el) => hasClass(el, 'pv-depth-3'));
   assert.ok(card3);
-  assert.equal(card3.style.background, 'var(--pv-card-2)');
-  assert.equal(card3.style.borderLeft, '2px solid var(--pv-rail-3)');
+  assert.equal(card3.style.background, 'var(--pv-card-1)');
+  const node = findDescendant(card3, (el) => hasClass(el, 'pv-card-node'));
+  assert.equal(node.textContent, '4');
 });
 
 // ==================== 复制 ====================
@@ -495,6 +571,8 @@ test('复制键名 / 值 / 地址：剪贴板收到正确内容并出 toast', as
   viewer.openFromMenu();
   const popup = getPopup(viewer);
 
+  assert.equal(findByAria(popup, '复制键名 x').title, 'x', '键名悬停要能看全文');
+  assert.equal(findByAria(popup, '复制值 1').title, '1', '值悬停要能看全文');
   clickAria(viewer, popup, '复制键名 x');
   await tick();
   assert.deepEqual(viewer.copied, ['x']);
@@ -505,7 +583,7 @@ test('复制键名 / 值 / 地址：剪贴板收到正确内容并出 toast', as
   assert.deepEqual(viewer.copied, ['x', '1']);
   assert.ok(findDescendant(popup, (el) => el.textContent === '已复制值'));
 
-  clickAria(viewer, popup, '复制完整地址');
+  clickAria(viewer, popup, '复制地址');
   await tick();
   assert.deepEqual(viewer.copied, [
     'x',
@@ -525,7 +603,7 @@ test('复制地址：无改动复制原始 href，有改动复制 buildUrl 结�
   const input = getInput(popup);
   input.value = '9';
   input.onkeydown({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
-  clickAria(viewer, popup, '复制完整地址');
+  clickAria(viewer, popup, '复制地址');
   await tick();
 
   assert.deepEqual(viewer.copied, ['https://example.com/p?x=9']);
@@ -552,6 +630,7 @@ test('铅笔→输入→Enter：采纳值、dirty 点/计数、URL 文本更新'
   assert.equal(getInput(popup), null);
   const valueButton = findByAria(popup, '复制值 9');
   assert.ok(valueButton);
+  assert.equal(valueButton.title, '9', '编辑后悬停全文同步更新');
   assert.equal(valueButton.focused, true);
   assert.ok(hasClass(valueButton.parentElement, 'dirty'));
   assert.ok(

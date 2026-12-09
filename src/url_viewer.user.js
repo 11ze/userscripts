@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         查看网址
 // @namespace    https://github.com/11ze
-// @version      0.6.1
-// @description  2026-12-03 修复 Trusted Types 页面 innerHTML 被拦导致弹窗打不开（图标改 SVG 命名空间节点构建）；2026-12-02 弹窗重设计：顶部居中面板、逐行编辑与未保存状态、多段嵌套树、深色模式、复制完整地址与新图标；2026-11-20 弹窗补 role=dialog、Esc 关闭、焦点入钮与归还；2026-11-11 按 URL 编码层级解析与重建参数，保留嵌套路由编辑，避免编码分隔符与加号改变原义
+// @version      0.6.2
+// @description  2026-12-09 弹窗视觉重做：玻璃面板、轻遮罩、分段地址条、嵌套子卡与拐弯说明、空态操作、深浅色统一；2026-12-03 修复 Trusted Types 页面 innerHTML 被拦导致弹窗打不开（图标改 SVG 命名空间节点构建）；2026-12-02 弹窗重设计：顶部居中面板、逐行编辑与未保存状态、多段嵌套树、深色模式、复制完整地址与新图标；2026-11-20 弹窗补 role=dialog、Esc 关闭、焦点入钮与归还；2026-11-11 按 URL 编码层级解析与重建参数，保留嵌套路由编辑，避免编码分隔符与加号改变原义
 // @author       11ze
 // @license      MIT
 // @match        *://*/*
@@ -34,6 +34,10 @@
       ['path', { d: 'M5 15V5a2 2 0 0 1 2-2h10' }],
     ],
     close: [['path', { d: 'M18 6 6 18M6 6l12 12' }]],
+    corner: [
+      ['path', { d: 'M4 4v7a4 4 0 0 0 4 4h12' }],
+      ['path', { d: 'm16 11 4 4-4 4' }],
+    ],
     pencil: [
       ['path', { d: 'M12 20h9' }],
       ['path', { d: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z' }],
@@ -63,7 +67,7 @@
     padding: '0 12px',
     borderRadius: '8px',
     fontSize: '11.5px',
-    fontWeight: '600',
+    fontWeight: '620',
     cursor: 'pointer',
   };
 
@@ -81,8 +85,10 @@
       overflow: 'hidden',
       zIndex: '9999',
       background: 'var(--pv-surface)',
+      WebkitBackdropFilter: 'var(--pv-backdrop)',
+      backdropFilter: 'var(--pv-backdrop)',
       border: '1px solid var(--pv-border)',
-      borderRadius: '16px',
+      borderRadius: '18px',
       boxShadow: 'var(--pv-shadow)',
       color: 'var(--pv-ink)',
       fontFamily: FONT_SANS,
@@ -90,26 +96,33 @@
       lineHeight: '1.45',
       textAlign: 'left',
     },
-    header: { flex: 'none', padding: '14px 14px 10px' },
-    headTop: { display: 'flex', alignItems: 'center', gap: '9px' },
+    scrim: {
+      position: 'fixed',
+      top: '0',
+      left: '0',
+      right: '0',
+      bottom: '0',
+      zIndex: '9998',
+    },
+    header: { flex: 'none', padding: '15px 14px 0' },
+    headTop: { display: 'flex', alignItems: 'center', gap: '10px' },
     titleIcon: {
       flex: 'none',
       width: '26px',
       height: '26px',
       borderRadius: '8px',
       background: 'var(--pv-tile-bg)',
-      border: '1px solid var(--pv-tile-border)',
-      boxShadow: 'inset 0 1px 0 var(--pv-tile-highlight)',
+      boxShadow: 'var(--pv-tile-shadow)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
       color: 'var(--pv-tile-ink)',
     },
-    title: { flex: '1', margin: '0', fontSize: '13px', fontWeight: '650', letterSpacing: '0.01em' },
+    title: { flex: '1', margin: '0', fontSize: '13.5px', fontWeight: '640', letterSpacing: '0.01em' },
     iconBtn: {
       flex: 'none',
-      width: '30px',
-      height: '30px',
+      width: '28px',
+      height: '28px',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
@@ -120,17 +133,30 @@
     },
     copyBtn: {
       flex: 'none',
-      width: '28px',
-      height: '28px',
       display: 'flex',
       alignItems: 'center',
-      justifyContent: 'center',
+      gap: '5px',
+      height: '27px',
+      padding: '0 9px',
       border: 0,
-      borderRadius: '6px',
+      borderRadius: '7px',
       cursor: 'pointer',
-      padding: '0',
+      fontSize: '11.5px',
+      fontWeight: '600',
     },
-    urlRow: { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' },
+    urlRow: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '6px',
+      minHeight: '34px',
+      marginTop: '11px',
+      padding: '7px 8px 7px 11px',
+      boxSizing: 'border-box',
+      border: '1px solid var(--pv-url-border)',
+      borderRadius: '10px',
+      background: 'var(--pv-url-bg)',
+      boxShadow: 'var(--pv-url-shadow)',
+    },
     urlToggle: {
       flex: '1 1 auto',
       minWidth: '0',
@@ -145,56 +171,62 @@
       textAlign: 'left',
     },
     body: { flex: '1 1 auto', minHeight: '0', overflowY: 'auto' },
-    sectionLabel: { padding: '2px 14px 0', display: 'flex', alignItems: 'center', gap: '8px' },
-    sectionText: { fontSize: '10.5px', fontWeight: '650', letterSpacing: '0.08em', color: 'var(--pv-muted)' },
+    sectionLabel: { padding: '16px 16px 6px', display: 'flex', alignItems: 'center', gap: '8px' },
+    sectionText: { fontSize: '10.5px', fontWeight: '680', letterSpacing: '0.1em', color: 'var(--pv-muted)' },
     hairline: {
       flex: '1',
       height: '1px',
       background: 'linear-gradient(90deg, var(--pv-hairline), transparent)',
     },
-    rows: { display: 'flex', flexDirection: 'column', gap: '1px', padding: '4px 8px 6px' },
-    cardRows: { display: 'flex', flexDirection: 'column', gap: '1px', padding: '0 8px 2px 5px' },
-    row: { display: 'flex', alignItems: 'center', borderRadius: '8px', padding: '1px 2px' },
-    gutter: { flex: 'none', width: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    rows: { display: 'flex', flexDirection: 'column', gap: '1px', padding: '0 8px 10px' },
+    cardRows: { display: 'flex', flexDirection: 'column', gap: '1px', padding: '0 4px 3px 26px' },
+    row: { display: 'flex', alignItems: 'center', gap: '2px', minHeight: '36px', borderRadius: '9px', padding: '0 4px' },
+    gutter: { flex: 'none', width: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center' },
     dot: { width: '5px', height: '5px', borderRadius: '50%', background: 'var(--pv-dirty-dot)' },
     key: {
-      padding: '8px',
+      flex: '0 0 118px',
+      minWidth: '0',
+      padding: '8px 6px',
       border: 0,
       borderRadius: '6px',
       background: 'none',
       color: 'var(--pv-key)',
-      fontSize: '12.5px',
-      fontWeight: '600',
-      lineHeight: '1.45',
+      fontSize: '12px',
+      fontWeight: '560',
+      lineHeight: '1.4',
       textAlign: 'left',
       cursor: 'pointer',
-      overflowWrap: 'anywhere',
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
     },
     value: {
       flex: '1 1 auto',
       minWidth: '0',
-      padding: '8px',
+      padding: '8px 6px',
       border: 0,
       borderRadius: '6px',
       background: 'none',
       color: 'var(--pv-value)',
       fontFamily: FONT_MONO,
       fontSize: '12.5px',
-      lineHeight: '1.5',
+      lineHeight: '1.45',
       textAlign: 'left',
       cursor: 'pointer',
-      overflowWrap: 'anywhere',
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
     },
     pencil: {
       flex: 'none',
-      width: '30px',
-      height: '30px',
+      width: '26px',
+      height: '26px',
       marginLeft: '2px',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
       border: 0,
-      borderRadius: '7px',
+      borderRadius: '6px',
       cursor: 'pointer',
       padding: '0',
     },
@@ -204,7 +236,7 @@
       height: '30px',
       boxSizing: 'border-box',
       border: '1px solid var(--pv-input-border)',
-      borderRadius: '6px',
+      borderRadius: '7px',
       background: 'var(--pv-input-bg)',
       color: 'var(--pv-ink)',
       fontFamily: FONT_MONO,
@@ -215,8 +247,8 @@
     },
     miniBtn: {
       flex: 'none',
-      width: '28px',
-      height: '28px',
+      width: '26px',
+      height: '26px',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
@@ -225,49 +257,71 @@
       cursor: 'pointer',
       padding: '0',
     },
-    segHead: { display: 'flex', alignItems: 'baseline', gap: '7px', padding: '8px 8px 3px 0' },
+    segHead: { display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 8px 4px', minWidth: '0' },
     segDot: { flex: 'none', width: '6px', height: '6px', borderRadius: '50%', alignSelf: 'center' },
-    host: { fontSize: '12px', fontWeight: '650', color: 'var(--pv-ink)', overflowWrap: 'anywhere' },
-    path: { fontSize: '11.5px', color: 'var(--pv-muted)', overflowWrap: 'anywhere' },
+    host: {
+      fontFamily: FONT_MONO,
+      fontSize: '11.5px',
+      fontWeight: '600',
+      color: 'var(--pv-ink)',
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+    },
+    path: {
+      fontFamily: FONT_MONO,
+      fontSize: '11.5px',
+      color: 'var(--pv-muted)',
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+    },
     chip: {
       marginLeft: 'auto',
       flex: 'none',
-      padding: '2px 7px',
-      borderRadius: '999px',
+      padding: '2px 6px',
+      borderRadius: '5px',
       background: 'var(--pv-chip-bg)',
-      border: '1px solid var(--pv-chip-border)',
       fontSize: '10px',
       lineHeight: '1.4',
       color: 'var(--pv-muted)',
+      whiteSpace: 'nowrap',
     },
     card: {
       position: 'relative',
       marginLeft: '10px',
-      padding: '2px 8px 4px 12px',
+      padding: '4px 4px 5px',
+      border: '1px solid var(--pv-card-border)',
+      background: 'var(--pv-card-1)',
+      borderRadius: '12px',
     },
     cardNode: {
       position: 'absolute',
-      left: '-8px',
+      left: '8px',
       top: '9px',
-      width: '14px',
-      height: '14px',
+      width: '18px',
+      height: '18px',
       boxSizing: 'border-box',
-      borderRadius: '50%',
+      borderRadius: '6px',
       background: 'var(--pv-node-bg)',
-      border: '1px solid var(--pv-rail-1)',
+      border: '1px solid var(--pv-node-border)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
       fontFamily: FONT_MONO,
-      fontSize: '9px',
+      fontSize: '9.5px',
+      fontWeight: '600',
       lineHeight: '1',
+      color: 'var(--pv-accent)',
     },
+    caption: { display: 'flex', alignItems: 'center', gap: '7px', padding: '10px 10px 4px' },
+    captionText: { fontSize: '10.5px', letterSpacing: '0.02em', color: 'var(--pv-muted)' },
     footer: {
       flex: 'none',
       display: 'flex',
       alignItems: 'center',
       gap: '8px',
-      padding: '10px 14px 11px',
+      padding: '11px 16px 12px',
       borderTop: '1px solid var(--pv-hairline)',
     },
     footerDirty: {
@@ -275,18 +329,18 @@
       display: 'flex',
       alignItems: 'center',
       gap: '8px',
-      padding: '9px 10px 10px 14px',
+      padding: '10px 12px 10px 14px',
       borderTop: '1px solid var(--pv-hairline)',
       background: 'var(--pv-footer-dirty-bg)',
     },
-    hint: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--pv-muted)' },
+    hint: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10.5px', color: 'var(--pv-muted)' },
     sep: { color: 'var(--pv-sep)' },
     kbd: {
       display: 'inline-flex',
       alignItems: 'center',
       justifyContent: 'center',
-      minWidth: '18px',
-      height: '18px',
+      minWidth: '17px',
+      height: '17px',
       boxSizing: 'border-box',
       padding: '0 4px',
       border: '1px solid var(--pv-kbd-border)',
@@ -294,7 +348,7 @@
       borderRadius: '4px',
       background: 'var(--pv-kbd-bg)',
       fontFamily: FONT_MONO,
-      fontSize: '9.5px',
+      fontSize: '9px',
       color: 'var(--pv-kbd-ink)',
     },
     dirtyChip: {
@@ -307,31 +361,60 @@
       background: 'var(--pv-dirty-bg)',
       border: '1px solid var(--pv-amber-border)',
       fontSize: '11px',
-      fontWeight: '600',
+      fontWeight: '620',
       color: 'var(--pv-dirty-ink)',
     },
     ghostBtn: Object.assign({}, FOOTER_BTN_STYLE),
     primaryBtn: Object.assign({}, FOOTER_BTN_STYLE),
-    empty: { padding: '24px 20px 26px', textAlign: 'center' },
+    empty: { padding: '26px 30px 28px', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' },
     emptyTile: {
-      width: '44px',
-      height: '44px',
-      margin: '0 auto 12px',
-      borderRadius: '12px',
+      width: '48px',
+      height: '48px',
+      borderRadius: '15px',
       background: 'var(--pv-empty-tile)',
       border: '1px solid var(--pv-empty-border)',
       boxShadow: 'var(--pv-empty-shadow)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      color: 'var(--pv-muted)',
+      color: 'var(--pv-empty-ink)',
     },
-    emptyTitle: { fontSize: '13px', fontWeight: '650', color: 'var(--pv-ink)' },
-    emptyDesc: { marginTop: '5px', fontSize: '11.5px', lineHeight: '1.6', color: 'var(--pv-muted)' },
+    emptyTitle: { marginTop: '14px', fontSize: '13.5px', fontWeight: '640', color: 'var(--pv-ink)' },
+    emptyDesc: { marginTop: '6px', maxWidth: '320px', fontSize: '11.5px', lineHeight: '1.65', color: 'var(--pv-muted)' },
+    emptyActions: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '18px' },
+    emptyBtn: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '5px',
+      height: '32px',
+      padding: '0 13px',
+      border: '1px solid var(--pv-btn-border)',
+      borderRadius: '8px',
+      background: 'var(--pv-btn-bg)',
+      color: 'var(--pv-secondary)',
+      fontSize: '11.5px',
+      fontWeight: '620',
+      cursor: 'pointer',
+    },
+    emptyPrimary: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '6px',
+      height: '32px',
+      padding: '0 13px',
+      border: 0,
+      borderRadius: '8px',
+      background: 'var(--pv-accent)',
+      color: 'var(--pv-accent-fg)',
+      fontSize: '11.5px',
+      fontWeight: '620',
+      cursor: 'pointer',
+      boxShadow: 'var(--pv-accent-shadow)',
+    },
     toast: {
       position: 'absolute',
       left: '50%',
-      bottom: '52px',
+      bottom: '54px',
       transform: 'translateX(-50%)',
       display: 'flex',
       alignItems: 'center',
@@ -353,132 +436,126 @@
 
   GM_addStyle(`
     .pv-root {
-      --pv-surface: linear-gradient(180deg, #ffffff 0%, #fbfbfc 100%);
-      --pv-ink: #18181b;
+      --pv-surface: rgba(255, 255, 255, 0.94);
+      --pv-backdrop: blur(30px) saturate(150%);
+      --pv-ink: #16161a;
       --pv-secondary: #3f3f46;
       --pv-muted: #71717a;
-      --pv-key: #52525b;
-      --pv-value: #27272a;
-      --pv-pencil: #8e8e96;
-      --pv-url: #52525b;
-      --pv-border: rgba(9, 9, 11, 0.09);
-      --pv-hairline: rgba(9, 9, 11, 0.07);
-      --pv-soft: #f1f1f4;
-      --pv-row-hover: #f7f7f9;
+      --pv-key: #5f5f68;
+      --pv-value: #16161a;
+      --pv-pencil: #8a8a93;
+      --pv-url: #4b4b55;
+      --pv-url-bg: #f4f4f6;
+      --pv-url-border: rgba(12, 12, 16, 0.05);
+      --pv-url-shadow: inset 0 1px 2px rgba(12, 12, 16, 0.04);
+      --pv-border: rgba(255, 255, 255, 0.72);
+      --pv-hairline: rgba(12, 12, 16, 0.07);
+      --pv-soft: #f2f2f5;
+      --pv-row-hover: #f5f5f7;
       --pv-card-row-hover: #ffffff;
-      --pv-accent: #4f46e5;
-      --pv-focus: #4f46e5;
-      --pv-tile-bg: linear-gradient(180deg, #f2f3ff 0%, #eaecff 100%);
-      --pv-tile-border: rgba(79, 70, 229, 0.16);
-      --pv-tile-ink: #4f46e5;
-      --pv-tile-highlight: #ffffff;
-      --pv-card-1: #f7f7fb;
-      --pv-card-2: #efeff6;
-      --pv-rail-1: #d8dcf2;
-      --pv-rail-2: #c6cbea;
-      --pv-rail-3: #b8bee4;
+      --pv-accent: #2f4fe0;
+      --pv-accent-fg: #ffffff;
+      --pv-accent-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(47, 79, 224, 0.3);
+      --pv-focus: #2f4fe0;
+      --pv-tile-bg: #2f4fe0;
+      --pv-tile-ink: #ffffff;
+      --pv-tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(47, 79, 224, 0.3);
+      --pv-card-1: #f6f6f8;
+      --pv-card-border: rgba(12, 12, 16, 0.055);
       --pv-node-bg: #ffffff;
-      --pv-node-ink-2: #3730a3;
-      --pv-node-ink-3: #312e81;
-      --pv-chip-bg: #ffffff;
-      --pv-chip-border: rgba(9, 9, 11, 0.07);
-      --pv-dirty-bg: rgba(180, 83, 9, 0.06);
-      --pv-dirty-bg-hover: rgba(180, 83, 9, 0.1);
+      --pv-node-border: rgba(12, 12, 16, 0.08);
+      --pv-chip-bg: rgba(12, 12, 16, 0.055);
+      --pv-dirty-bg: rgba(180, 83, 9, 0.055);
+      --pv-dirty-bg-hover: rgba(180, 83, 9, 0.09);
       --pv-dirty-ink: #92400e;
       --pv-dirty-dot: #b45309;
       --pv-amber-border: rgba(180, 83, 9, 0.16);
       --pv-footer-dirty-bg: rgba(251, 251, 252, 0.92);
       --pv-btn-bg: #ffffff;
-      --pv-btn-border: rgba(9, 9, 11, 0.12);
-      --pv-primary-bg: #18181b;
+      --pv-btn-border: rgba(12, 12, 16, 0.1);
+      --pv-primary-bg: #16161a;
       --pv-primary-fg: #ffffff;
       --pv-primary-hover: #000000;
-      --pv-toast-bg: #18181b;
+      --pv-toast-bg: #16161a;
       --pv-toast-fg: #ffffff;
       --pv-toast-border: rgba(255, 255, 255, 0.12);
       --pv-error: #dc2626;
       --pv-kbd-bg: #ffffff;
-      --pv-kbd-border: rgba(9, 9, 11, 0.12);
-      --pv-kbd-ink: #52525b;
+      --pv-kbd-border: rgba(12, 12, 16, 0.1);
+      --pv-kbd-ink: #5f5f68;
       --pv-sep: #d4d4d8;
-      --pv-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px rgba(9, 9, 11, 0.04), 0 18px 44px -10px rgba(9, 9, 11, 0.22);
-      --pv-dot-root: #18181b;
-      --pv-dot-1: #4f46e5;
-      --pv-dot-2: #4338ca;
-      --pv-dot-3: #3730a3;
+      --pv-shadow: 0 0 0 1px rgba(12, 12, 16, 0.08), 0 1px 2px rgba(12, 12, 16, 0.04), 0 18px 36px -12px rgba(12, 12, 16, 0.18), 0 48px 90px -30px rgba(12, 12, 16, 0.4);
+      --pv-dot-root: #16161a;
       --pv-halo: #f1f1f4;
-      --pv-halo-acc: rgba(79, 70, 229, 0.14);
       --pv-input-bg: #ffffff;
-      --pv-input-border: #4f46e5;
-      --pv-ring: rgba(79, 70, 229, 0.14);
+      --pv-input-border: #2f4fe0;
+      --pv-ring: rgba(47, 79, 224, 0.13);
       --pv-empty-tile: linear-gradient(180deg, #f7f7f9 0%, #f1f1f4 100%);
-      --pv-empty-border: rgba(9, 9, 11, 0.07);
-      --pv-empty-shadow: 0 6px 14px -6px rgba(9, 9, 11, 0.18), inset 0 1px 0 #ffffff;
+      --pv-empty-border: rgba(12, 12, 16, 0.07);
+      --pv-empty-shadow: 0 6px 14px -6px rgba(12, 12, 16, 0.18), inset 0 1px 0 #ffffff;
+      --pv-empty-ink: #9a9aa3;
       color-scheme: light;
     }
 
     @media (prefers-color-scheme: dark) {
       .pv-root {
-        --pv-surface: linear-gradient(180deg, #1c1c20 0%, #17171a 100%);
-        --pv-ink: #fafafa;
-        --pv-secondary: #d4d4d8;
-        --pv-muted: #a1a1aa;
-        --pv-key: #a1a1aa;
-        --pv-value: #e4e4e7;
-        --pv-pencil: #8e8e96;
-        --pv-url: #a1a1aa;
-        --pv-border: rgba(255, 255, 255, 0.1);
+        --pv-surface: rgba(24, 24, 29, 0.92);
+        --pv-backdrop: blur(30px) saturate(150%);
+        --pv-ink: #f5f5f7;
+        --pv-secondary: #d4d4dc;
+        --pv-muted: #9a9aa4;
+        --pv-key: #a8a8b2;
+        --pv-value: #f0f0f3;
+        --pv-pencil: #8f8f99;
+        --pv-url: #c9c9d1;
+        --pv-url-bg: rgba(255, 255, 255, 0.055);
+        --pv-url-border: rgba(255, 255, 255, 0.06);
+        --pv-url-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+        --pv-border: rgba(255, 255, 255, 0.09);
         --pv-hairline: rgba(255, 255, 255, 0.08);
         --pv-soft: rgba(255, 255, 255, 0.08);
-        --pv-row-hover: rgba(255, 255, 255, 0.05);
-        --pv-card-row-hover: rgba(255, 255, 255, 0.06);
-        --pv-accent: #818cf8;
-        --pv-focus: #818cf8;
-        --pv-tile-bg: linear-gradient(180deg, rgba(129, 140, 248, 0.18) 0%, rgba(129, 140, 248, 0.1) 100%);
-        --pv-tile-border: rgba(129, 140, 248, 0.24);
-        --pv-tile-ink: #a5b4fc;
-        --pv-tile-highlight: rgba(255, 255, 255, 0.08);
-        --pv-card-1: #1f1f24;
-        --pv-card-2: #24242a;
-        --pv-rail-1: #3a3f5c;
-        --pv-rail-2: #4b5178;
-        --pv-rail-3: #5b6290;
-        --pv-node-bg: #1c1c20;
-        --pv-node-ink-2: #c7d2fe;
-        --pv-node-ink-3: #e0e7ff;
-        --pv-chip-bg: #26262c;
-        --pv-chip-border: rgba(255, 255, 255, 0.08);
+        --pv-row-hover: rgba(255, 255, 255, 0.045);
+        --pv-card-row-hover: rgba(255, 255, 255, 0.07);
+        --pv-accent: #8fa1ff;
+        --pv-accent-fg: #ffffff;
+        --pv-accent-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.4);
+        --pv-focus: #8fa1ff;
+        --pv-tile-bg: #2f4fe0;
+        --pv-tile-ink: #ffffff;
+        --pv-tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(0, 0, 0, 0.45);
+        --pv-card-1: #1f1f25;
+        --pv-card-border: rgba(255, 255, 255, 0.06);
+        --pv-node-bg: #26262d;
+        --pv-node-border: rgba(255, 255, 255, 0.1);
+        --pv-chip-bg: rgba(255, 255, 255, 0.08);
         --pv-dirty-bg: rgba(251, 191, 36, 0.1);
         --pv-dirty-bg-hover: rgba(251, 191, 36, 0.14);
         --pv-dirty-ink: #fbbf24;
         --pv-dirty-dot: #fbbf24;
         --pv-amber-border: rgba(251, 191, 36, 0.22);
         --pv-footer-dirty-bg: rgba(23, 23, 26, 0.92);
-        --pv-btn-bg: #222227;
+        --pv-btn-bg: rgba(255, 255, 255, 0.06);
         --pv-btn-border: rgba(255, 255, 255, 0.12);
-        --pv-primary-bg: #fafafa;
-        --pv-primary-fg: #18181b;
+        --pv-primary-bg: #f5f5f7;
+        --pv-primary-fg: #16161a;
         --pv-primary-hover: #ffffff;
-        --pv-toast-bg: #fafafa;
-        --pv-toast-fg: #18181b;
+        --pv-toast-bg: #f5f5f7;
+        --pv-toast-fg: #16161a;
         --pv-toast-border: rgba(0, 0, 0, 0.1);
-        --pv-kbd-bg: #1f1f23;
+        --pv-kbd-bg: rgba(255, 255, 255, 0.06);
         --pv-kbd-border: rgba(255, 255, 255, 0.12);
-        --pv-kbd-ink: #d4d4d8;
+        --pv-kbd-ink: #c9c9d1;
         --pv-sep: #3f3f46;
-        --pv-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.5), 0 24px 60px -12px rgba(0, 0, 0, 0.7);
-        --pv-dot-root: #fafafa;
-        --pv-dot-1: #818cf8;
-        --pv-dot-2: #a5b4fc;
-        --pv-dot-3: #c7d2fe;
+        --pv-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.045) inset, 0 24px 48px -16px rgba(0, 0, 0, 0.7), 0 60px 100px -30px rgba(0, 0, 0, 0.85);
+        --pv-dot-root: #f5f5f7;
         --pv-halo: rgba(255, 255, 255, 0.08);
-        --pv-halo-acc: rgba(129, 140, 248, 0.18);
-        --pv-input-bg: #1f1f23;
-        --pv-input-border: #818cf8;
-        --pv-ring: rgba(129, 140, 248, 0.18);
+        --pv-input-bg: #1f1f25;
+        --pv-input-border: #8fa1ff;
+        --pv-ring: rgba(143, 161, 255, 0.18);
         --pv-empty-tile: #232329;
         --pv-empty-border: rgba(255, 255, 255, 0.08);
         --pv-empty-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        --pv-empty-ink: #9a9aa4;
         color-scheme: dark;
       }
     }
@@ -499,12 +576,34 @@
       font-family: inherit;
     }
 
+    .pv-scrim {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 9998;
+      background: rgba(16, 16, 21, 0.14);
+      animation: pv-fade 0.2s ease-out;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .pv-scrim {
+        background: rgba(0, 0, 0, 0.28);
+      }
+    }
+
+    @keyframes pv-fade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
     .pv-popup {
-      animation: pv-in 0.18s cubic-bezier(0.2, 0, 0, 1);
+      animation: pv-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     @keyframes pv-in {
-      from { opacity: 0; transform: translateY(-6px) scale(0.995); }
+      from { opacity: 0; transform: translateY(10px) scale(0.99); }
       to { opacity: 1; transform: none; }
     }
 
@@ -514,7 +613,7 @@
       min-width: 0;
       font-family: ${FONT_MONO};
       font-size: 11.5px;
-      line-height: 1.65;
+      line-height: 1.6;
       color: var(--pv-url);
       white-space: nowrap;
       overflow: hidden;
@@ -553,14 +652,28 @@
       color: var(--pv-ink);
     }
 
+    .pv-copy-btn {
+      background: none;
+      border: 0;
+      color: var(--pv-muted);
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .pv-copy-btn:hover {
+      background: var(--pv-soft);
+      color: var(--pv-ink);
+    }
+
     .pv-pencil {
       color: var(--pv-pencil);
       background: none;
+      opacity: 0.55;
     }
 
     .pv-pencil:hover {
       background: var(--pv-soft);
       color: var(--pv-accent);
+      opacity: 1;
     }
 
     .pv-mini-btn {
@@ -596,13 +709,33 @@
       background: var(--pv-primary-hover);
     }
 
+    .pv-empty-btn {
+      background: var(--pv-btn-bg);
+      border: 1px solid var(--pv-btn-border);
+      color: var(--pv-secondary);
+    }
+
+    .pv-empty-btn:hover {
+      background: var(--pv-row-hover);
+    }
+
+    .pv-empty-primary {
+      background: var(--pv-accent);
+      border: 0;
+      color: var(--pv-accent-fg);
+      box-shadow: var(--pv-accent-shadow);
+    }
+
+    .pv-empty-primary:hover {
+      background: #2845c9;
+    }
+
     .pv-row {
-      transition: background-color 0.12s ease, box-shadow 0.12s ease;
+      transition: background-color 0.12s ease;
     }
 
     .pv-row:not(.editing):hover {
       background: var(--pv-row-hover);
-      box-shadow: inset 2px 0 0 var(--pv-accent);
     }
 
     .pv-card .pv-row:not(.editing):hover {
@@ -615,7 +748,6 @@
 
     .pv-row.dirty:not(.editing):hover {
       background: var(--pv-dirty-bg-hover);
-      box-shadow: inset 2px 0 0 var(--pv-dirty-dot);
     }
 
     .pv-row .pv-dirty-dot {
@@ -626,12 +758,8 @@
       display: block;
     }
 
-    .pv-key {
-      flex: 0 0 130px;
-    }
-
-    .pv-card .pv-key {
-      flex-basis: 108px;
+    .pv-caption svg {
+      color: var(--pv-caption-ink, var(--pv-muted));
     }
 
     .pv-popup button:focus-visible {
@@ -655,11 +783,13 @@
 
     @media (prefers-reduced-motion: reduce) {
       .pv-popup,
-      .pv-toast {
+      .pv-toast,
+      .pv-scrim {
         animation: none;
       }
     }
   `);
+
 
   // ==================== 工具函数 ====================
   function setStyles(el, styles) {
@@ -712,10 +842,6 @@
 
   function sep(value) {
     return createEl('span', STYLES.sep, { textContent: value });
-  }
-
-  function mono(value) {
-    return createEl('span', { fontFamily: FONT_MONO, color: 'var(--pv-key)' }, { textContent: value });
   }
 
   function decodeSafe(value) {
@@ -945,6 +1071,7 @@
     binding.row.classList.toggle('dirty', dirty);
     if (binding.valueBtn) {
       binding.valueBtn.textContent = binding.param.value;
+      binding.valueBtn.title = binding.param.value;
       binding.valueBtn.setAttribute('aria-label', '复制值 ' + binding.param.value);
     }
   }
@@ -1034,9 +1161,52 @@
     return null;
   }
 
+  function collectFocusable(node, out) {
+    for (const child of node.children) {
+      const tag = child.tagName ? child.tagName.toUpperCase() : '';
+      if (
+        (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') &&
+        !child.disabled &&
+        child.tabIndex !== -1 &&
+        child.offsetParent !== null
+      ) {
+        out.push(child);
+      }
+      collectFocusable(child, out);
+    }
+  }
+
+  function trapTab(event) {
+    if (!activePopup) return;
+    const focusables = [];
+    collectFocusable(activePopup, focusables);
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const current = document.activeElement;
+    const outside = !activePopup.contains(current);
+
+    if (event.shiftKey) {
+      if (current === first || outside) {
+        event.preventDefault();
+        last.focus();
+      }
+      return;
+    }
+    if (current === last || outside) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function handlePopupKeydown(event) {
     if (!session || !activePopup) return;
     const target = event.target;
+
+    if (event.key === 'Tab') {
+      trapTab(event);
+      return;
+    }
 
     if (event.key === 'Escape' && session.editing) {
       event.preventDefault();
@@ -1074,12 +1244,23 @@
     return row;
   }
 
+  function createChainHint(label) {
+    const row = createEl('div', STYLES.caption, { className: 'pv-caption' });
+    row.appendChild(createIcon('corner', 13, 1.9));
+    row.appendChild(text(label, Object.assign({}, STYLES.captionText, { className: 'pv-caption-text' })));
+    row.appendChild(createEl('span', { flex: '1', height: '1px', background: 'var(--pv-hairline)' }));
+    return row;
+  }
+
   function createSegmentHeader(segment, level) {
     const head = createEl('div', STYLES.segHead, { className: 'pv-seg-head' });
-    const dot = createEl('span', STYLES.segDot, { className: 'pv-seg-dot' });
-    dot.style.background = level === 0 ? 'var(--pv-dot-root)' : 'var(--pv-dot-' + Math.min(level, 3) + ')';
-    dot.style.boxShadow = '0 0 0 3px ' + (level === 0 ? 'var(--pv-halo)' : 'var(--pv-halo-acc)');
-    head.appendChild(dot);
+    if (level > 0) head.style.paddingLeft = '36px';
+    if (level === 0) {
+      const dot = createEl('span', STYLES.segDot, { className: 'pv-seg-dot' });
+      dot.style.background = 'var(--pv-dot-root)';
+      dot.style.boxShadow = '0 0 0 3px var(--pv-halo)';
+      head.appendChild(dot);
+    }
 
     const parts = splitHostPath(segment.host);
     head.appendChild(text(parts.host, Object.assign({}, STYLES.host, { className: 'pv-host' })));
@@ -1095,15 +1276,10 @@
     const depth = Math.min(level, 3);
     const card = createEl('div', Object.assign({}, STYLES.card, {
       marginTop: level === 1 ? '2px' : '4px',
-      borderLeft: '2px solid var(--pv-rail-' + depth + ')',
-      borderRadius: depth === 1 ? '10px' : depth === 2 ? '9px' : '8px',
-      background: depth === 3 ? 'var(--pv-card-2)' : 'var(--pv-card-' + depth + ')',
     }), { className: 'pv-card pv-depth-' + depth });
 
-    const node = createEl('span', STYLES.cardNode, { className: 'pv-card-node', textContent: '#' });
+    const node = createEl('span', STYLES.cardNode, { className: 'pv-card-node', textContent: String(level + 1) });
     node.setAttribute('aria-hidden', 'true');
-    node.style.borderColor = 'var(--pv-rail-' + depth + ')';
-    node.style.color = depth === 1 ? 'var(--pv-accent)' : 'var(--pv-node-ink-' + depth + ')';
     card.appendChild(node);
     return card;
   }
@@ -1137,14 +1313,14 @@
 
     const keyBtn = createEl('button', STYLES.key, { type: 'button', className: 'pv-key', textContent: param.key });
     keyBtn.setAttribute('aria-label', '复制键名 ' + param.key);
-    keyBtn.title = '复制键名';
+    keyBtn.title = param.key;
     keyBtn.onclick = function () {
       copy(param.key, '已复制键名');
     };
 
     const valueBtn = createEl('button', STYLES.value, { type: 'button', className: 'pv-val', textContent: param.value });
     valueBtn.setAttribute('aria-label', '复制值 ' + param.value);
-    valueBtn.title = '复制值';
+    valueBtn.title = param.value;
     valueBtn.onclick = function () {
       copy(param.value, '已复制值');
     };
@@ -1176,6 +1352,7 @@
     container.appendChild(row);
 
     if (param.hashSegments && param.hashSegments.length > 0) {
+      container.appendChild(createChainHint('值里还有一段地址'));
       container.appendChild(createChainCard(param.hashSegments, level + 1));
     }
 
@@ -1186,17 +1363,28 @@
     const wrap = createEl('div', STYLES.empty, { className: 'pv-empty' });
     const tile = createEl('div', STYLES.emptyTile, { className: 'pv-empty-tile' });
     tile.setAttribute('aria-hidden', 'true');
-    tile.appendChild(createIcon('unlink', 20, 1.7));
+    tile.appendChild(createIcon('unlink', 21, 1.7));
     wrap.appendChild(tile);
     wrap.appendChild(text('这个地址没有查询参数', Object.assign({}, STYLES.emptyTitle, { className: 'pv-empty-title' })));
 
     const desc = createEl('div', STYLES.emptyDesc, { className: 'pv-empty-desc' });
-    desc.appendChild(text('地址中不含 '));
-    desc.appendChild(mono('?'));
-    desc.appendChild(text(' 参数或 '));
-    desc.appendChild(mono('#'));
-    desc.appendChild(text(' 路由段'));
+    desc.appendChild(text('没有可查看或编辑的键值。'));
     wrap.appendChild(desc);
+
+    const actions = createEl('div', STYLES.emptyActions, { className: 'pv-empty-actions' });
+    const closeBtn = createEl('button', STYLES.emptyBtn, { type: 'button', className: 'pv-empty-btn', textContent: '关闭' });
+    closeBtn.onclick = function () {
+      closeViewer();
+    };
+    const copyBtn = createEl('button', STYLES.emptyPrimary, { type: 'button', className: 'pv-empty-primary' });
+    copyBtn.setAttribute('aria-label', '复制地址');
+    copyBtn.appendChild(createIcon('copy', 12, 1.8));
+    copyBtn.appendChild(text('复制地址'));
+    copyBtn.onclick = copyUrl;
+    actions.appendChild(closeBtn);
+    actions.appendChild(copyBtn);
+    wrap.appendChild(actions);
+
     body.appendChild(wrap);
   }
 
@@ -1207,8 +1395,8 @@
     }
 
     if (session.segments.length === 1) {
-      body.appendChild(createSectionLabel('查询参数'));
       const rows = createEl('div', STYLES.rows, { className: 'pv-rows' });
+      rows.style.marginTop = '14px';
       body.appendChild(rows);
       for (const param of session.segments[0].params) createRow(rows, param, 0);
       return;
@@ -1218,6 +1406,7 @@
     const rootWrap = createEl('div', { paddingLeft: '10px' }, { className: 'pv-root-seg' });
     body.appendChild(rootWrap);
     renderSegmentContent(rootWrap, session.segments[0], 0);
+    body.appendChild(createChainHint('另一段地址在 # 后'));
     body.appendChild(createChainCard(session.segments.slice(1), 1));
   }
 
@@ -1232,8 +1421,6 @@
       left.appendChild(kbd('U'));
       left.appendChild(text('开关'));
     } else if (session.segments.length > 1) {
-      left.appendChild(text('按 # 逐级缩进'));
-      left.appendChild(sep('·'));
       left.appendChild(text('单击复制'));
     } else {
       left.appendChild(text('单击复制'));
@@ -1319,6 +1506,14 @@
     top.appendChild(tile);
     top.appendChild(createEl('h2', STYLES.title, { className: 'pv-title', textContent: '网址参数' }));
 
+    const copyTextBtn = createEl('button', STYLES.copyBtn, { type: 'button', className: 'pv-copy-btn' });
+    copyTextBtn.setAttribute('aria-label', '复制地址');
+    copyTextBtn.title = '复制完整地址';
+    copyTextBtn.appendChild(createIcon('copy', 12, 1.8));
+    copyTextBtn.appendChild(text('复制地址'));
+    copyTextBtn.onclick = copyUrl;
+    top.appendChild(copyTextBtn);
+
     const closeBtn = createEl('button', STYLES.iconBtn, { type: 'button', className: 'pv-icon-btn' });
     closeBtn.setAttribute('aria-label', '关闭');
     closeBtn.title = '关闭';
@@ -1341,14 +1536,7 @@
     toggle.appendChild(chevron);
     toggle.onclick = toggleUrl;
 
-    const copyBtn = createEl('button', STYLES.copyBtn, { type: 'button', className: 'pv-icon-btn' });
-    copyBtn.setAttribute('aria-label', '复制完整地址');
-    copyBtn.title = '复制完整地址';
-    copyBtn.appendChild(createIcon('copy', 15, 1.8));
-    copyBtn.onclick = copyUrl;
-
     urlRow.appendChild(toggle);
-    urlRow.appendChild(copyBtn);
     header.appendChild(top);
     header.appendChild(urlRow);
 
@@ -1399,6 +1587,9 @@
       activePopup.remove();
       activePopup = null;
     }
+    if (session && session.scrim) {
+      session.scrim.remove();
+    }
     session = null;
     if (outsideClickHandler) {
       document.removeEventListener('click', outsideClickHandler);
@@ -1432,13 +1623,20 @@
       toastTimer: null,
       toastEl: null,
       footer: null,
+      scrim: null,
       urlTextEl: null,
       chevronEl: null,
       urlToggle: null,
       closeBtn: null,
     };
 
+    const scrim = createEl('div', STYLES.scrim, { className: 'pv-scrim' });
+    scrim.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(scrim);
+    session.scrim = scrim;
+
     const popup = createPopup();
+    popup.setAttribute('aria-modal', 'true');
     document.body.appendChild(popup);
     activePopup = popup;
 
@@ -1465,6 +1663,10 @@
   GM_registerMenuCommand('查看 (Ctrl + U)', openViewer);
 
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Tab' && activePopup && !activePopup.contains(document.activeElement)) {
+      trapTab(e);
+      return;
+    }
     if (e.key === 'Escape' && activePopup) {
       e.preventDefault();
       closeViewer();

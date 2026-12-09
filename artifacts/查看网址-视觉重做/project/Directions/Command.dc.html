@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>查看网址 · 备选 B 命令面板</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+  body {
+    margin: 0;
+    background: #101015;
+    color: #ececf1;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+  .cmd-panel { animation: cmd-in 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+  @keyframes cmd-in {
+    from { opacity: 0; transform: translateY(8px) scale(0.992); }
+    to { opacity: 1; transform: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .cmd-panel { animation: none; } }
+  .cmd-row:hover { background: rgba(255, 255, 255, 0.045); }
+</style>
+</helmet>
+<div style="position: relative; width: 640px; height: 720px; overflow: hidden; background: #101015;">
+
+  <div aria-hidden="true" style="position: absolute; inset: 0;">
+    <div style="height: 44px; background: #16161b; border-bottom: 1px solid rgba(255, 255, 255, 0.05); display: flex; align-items: center; gap: 10px; padding: 0 22px;">
+      <div style="width: 18px; height: 18px; border-radius: 5px; background: #26262e;"></div>
+      <div style="width: 64px; height: 7px; border-radius: 3px; background: #23232a;"></div>
+      <div style="flex: 1;"></div>
+      <div style="width: 22px; height: 7px; border-radius: 3px; background: #23232a;"></div>
+      <div style="width: 22px; height: 7px; border-radius: 3px; background: #23232a;"></div>
+      <div style="width: 22px; height: 22px; border-radius: 50%; background: #2a2a32;"></div>
+    </div>
+    <div style="display: flex; height: 676px;">
+      <div style="width: 148px; flex: none; background: #151519; border-right: 1px solid rgba(255, 255, 255, 0.04); padding: 18px 14px; display: flex; flex-direction: column; gap: 13px;">
+        <div style="width: 70px; height: 7px; border-radius: 3px; background: #22222a;"></div>
+        <div style="display: flex; align-items: center; gap: 8px;"><span style="width: 11px; height: 11px; border-radius: 3px; background: #2a2a32;"></span><span style="width: 64px; height: 6px; border-radius: 3px; background: #23232a;"></span></div>
+        <div style="display: flex; align-items: center; gap: 8px;"><span style="width: 11px; height: 11px; border-radius: 3px; background: #2a2a32;"></span><span style="width: 52px; height: 6px; border-radius: 3px; background: #23232a;"></span></div>
+        <div style="display: flex; align-items: center; gap: 8px;"><span style="width: 11px; height: 11px; border-radius: 3px; background: #2a2a32;"></span><span style="width: 58px; height: 6px; border-radius: 3px; background: #23232a;"></span></div>
+      </div>
+      <div style="flex: 1; padding: 22px 26px;">
+        <div style="width: 170px; height: 11px; border-radius: 4px; background: #2a2a32;"></div>
+        <div style="margin-top: 10px; width: 240px; height: 7px; border-radius: 3px; background: #23232a;"></div>
+        <div style="margin-top: 22px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;">
+          <div style="height: 68px; border-radius: 10px; background: #1a1a20; border: 1px solid rgba(255, 255, 255, 0.05);"></div>
+          <div style="height: 68px; border-radius: 10px; background: #1a1a20; border: 1px solid rgba(255, 255, 255, 0.05);"></div>
+          <div style="height: 68px; border-radius: 10px; background: #1a1a20; border: 1px solid rgba(255, 255, 255, 0.05);"></div>
+        </div>
+        <div style="margin-top: 16px; height: 180px; border-radius: 12px; background: #1a1a20; border: 1px solid rgba(255, 255, 255, 0.05);"></div>
+      </div>
+    </div>
+  </div>
+
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(4, 4, 8, 0.58); -webkit-backdrop-filter: blur(9px) saturate(80%); backdrop-filter: blur(9px) saturate(80%);"></div>
+
+  <section class="cmd-panel" role="dialog" aria-label="网址参数命令面板" style="position: absolute; left: 60px; top: 64px; width: 520px; box-sizing: border-box; background: rgba(27, 27, 33, 0.97); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 15px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 28px 60px -18px rgba(0, 0, 0, 0.8), 0 70px 120px -30px rgba(0, 0, 0, 0.9); overflow: hidden;">
+
+    <div style="display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.07);">
+      <span aria-hidden="true" style="display: flex; flex: none; color: #8f8f9c;">
+        <svg focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg>
+      </span>
+      <span style="flex: 1; min-width: 0; font-size: 12.5px; color: #c7c7d1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">筛选参数<span style="color: #6f6f7c;"> 或输入新的值…</span></span>
+      <span style="flex: none; display: flex; align-items: center; gap: 5px;">
+        <kbd style="display: inline-flex; align-items: center; justify-content: center; height: 18px; padding: 0 5px; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 4px; background: rgba(255, 255, 255, 0.05); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #a3a3ae;">Esc</kbd>
+      </span>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; padding: 11px 14px 10px;">
+      <span style="flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 5px; background: rgba(47, 79, 224, 0.9); color: #ffffff;">
+        <svg aria-hidden="true" focusable="false" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+      </span>
+      <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color: #77778a;">https://</span><span style="color: #d7d7e0;">analytics.acme.dev</span><span style="color: #8b8b98;">/dashboard/overview</span><span style="color: #8fa1ff;">?tab=revenue&amp;range=last_7_days&amp;refresh=30s</span></span>
+      <span style="flex: none; font-size: 10px; color: #77778a;">3 个参数</span>
+    </div>
+
+    <div style="padding: 2px 8px 8px;">
+
+      <div style="display: flex; align-items: center; gap: 7px; padding: 7px 8px 5px;">
+        <span style="font-size: 9.5px; font-weight: 680; letter-spacing: 0.12em; color: #77778a;">当前地址</span>
+        <span style="flex: 1; height: 1px; background: rgba(255, 255, 255, 0.06);"></span>
+      </div>
+
+      <div class="cmd-row" style="position: relative; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px; background: rgba(143, 161, 255, 0.13); box-shadow: inset 0 0 0 1px rgba(143, 161, 255, 0.22);">
+        <span aria-hidden="true" style="position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: #8fa1ff;"></span>
+        <span aria-hidden="true" style="display: flex; flex: none; color: #8fa1ff;">
+          <svg focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+        </span>
+        <span style="flex: 0 0 122px; font-size: 12px; font-weight: 560; color: #dcdce4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">tab</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #f2f2f6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">revenue</span>
+        <span style="flex: none; display: flex; align-items: center; gap: 5px; font-size: 10px; color: #aab6ff;">
+          复制值
+          <kbd style="display: inline-flex; align-items: center; justify-content: center; height: 17px; padding: 0 5px; border: 1px solid rgba(143, 161, 255, 0.28); border-radius: 4px; background: rgba(143, 161, 255, 0.1); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #c3ccff;">↵</kbd>
+        </span>
+      </div>
+
+      <div class="cmd-row" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px;">
+        <span aria-hidden="true" style="flex: none; width: 13px;"></span>
+        <span style="flex: 0 0 122px; font-size: 12px; font-weight: 560; color: #a6a6b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">range</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #dcdce4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">last_7_days</span>
+        <span style="flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: #6f6f7c;">复制</span>
+      </div>
+
+      <div class="cmd-row" style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 8px;">
+        <span aria-hidden="true" style="flex: none; width: 13px;"></span>
+        <span style="flex: 0 0 122px; font-size: 12px; font-weight: 560; color: #a6a6b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">refresh</span>
+        <span style="flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #dcdce4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">30s</span>
+        <span style="flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: #6f6f7c;">复制</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 7px; padding: 13px 8px 5px;">
+        <span style="font-size: 9.5px; font-weight: 680; letter-spacing: 0.12em; color: #77778a;">操作</span>
+        <span style="flex: 1; height: 1px; background: rgba(255, 255, 255, 0.06);"></span>
+      </div>
+
+      <div class="cmd-row" style="display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 8px;">
+        <span aria-hidden="true" style="display: flex; flex: none; width: 13px; color: #8f8f9c;">
+          <svg focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>
+        </span>
+        <span style="flex: 1; font-size: 12px; color: #c7c7d1;">复制地址</span>
+        <kbd style="display: inline-flex; align-items: center; justify-content: center; height: 17px; padding: 0 5px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 4px; background: rgba(255, 255, 255, 0.04); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #8f8f9c;">C</kbd>
+      </div>
+
+      <div class="cmd-row" style="display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 8px;">
+        <span aria-hidden="true" style="display: flex; flex: none; width: 13px; color: #8f8f9c;">
+          <svg focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+        </span>
+        <span style="flex: 1; font-size: 12px; color: #c7c7d1;">编辑 <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #8fa1ff;">tab</span> 的值</span>
+        <kbd style="display: inline-flex; align-items: center; justify-content: center; height: 17px; padding: 0 5px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 4px; background: rgba(255, 255, 255, 0.04); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #8f8f9c;">E</kbd>
+      </div>
+
+      <div class="cmd-row" style="display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 8px;">
+        <span aria-hidden="true" style="display: flex; flex: none; width: 13px; color: #8f8f9c;">
+          <svg focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+        </span>
+        <span style="flex: 1; font-size: 12px; color: #c7c7d1;">关闭面板</span>
+        <kbd style="display: inline-flex; align-items: center; justify-content: center; height: 17px; padding: 0 5px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 4px; background: rgba(255, 255, 255, 0.04); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #8f8f9c;">Esc</kbd>
+      </div>
+
+    </div>
+
+    <footer style="display: flex; align-items: center; gap: 16px; height: 36px; padding: 0 14px; border-top: 1px solid rgba(255, 255, 255, 0.07); font-size: 10px; color: #77778a;">
+      <span style="display: flex; align-items: center; gap: 5px;"><kbd style="display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 16px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 3px; background: rgba(255, 255, 255, 0.04); font-size: 9px; color: #a3a3ae;">↑</kbd><kbd style="display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 16px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 3px; background: rgba(255, 255, 255, 0.04); font-size: 9px; color: #a3a3ae;">↓</kbd>选择</span>
+      <span style="display: flex; align-items: center; gap: 5px;"><kbd style="display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 16px; padding: 0 4px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 3px; background: rgba(255, 255, 255, 0.04); font-size: 9px; color: #a3a3ae;">↵</kbd>执行</span>
+      <span style="display: flex; align-items: center; gap: 5px;"><kbd style="display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 16px; padding: 0 4px; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 3px; background: rgba(255, 255, 255, 0.04); font-size: 9px; color: #a3a3ae;">Esc</kbd>关闭</span>
+      <span style="flex: 1;"></span>
+      <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 10px; color: #8f8f9c;">
+        <span style="width: 5px; height: 5px; border-radius: 50%; background: #4ade80;"></span>
+        3 个参数 · 未修改
+      </span>
+    </footer>
+
+  </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":720}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

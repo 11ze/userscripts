@@ -1,0 +1,109 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-09T06:45:00Z"
+  },
+  "title": "查看网址 · 视觉重做",
+  "launch": {
+    "view": "canvas",
+    "page": "states"
+  },
+  "pages": [
+    {
+      "id": "states",
+      "name": "推荐方案 · 最终定稿"
+    },
+    {
+      "id": "directions",
+      "name": "其他风格 · 可不看"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 640,
+      "h": 740,
+      "title": "查看态 · 默认",
+      "page": "states",
+      "is_interactive": true
+    },
+    "States/Edit.dc.html": {
+      "x": 720,
+      "y": 0,
+      "w": 640,
+      "h": 740,
+      "title": "就地编辑 · 未保存",
+      "page": "states"
+    },
+    "States/Nested.dc.html": {
+      "x": 1440,
+      "y": 0,
+      "w": 640,
+      "h": 820,
+      "title": "嵌套路由 · 两级",
+      "page": "states"
+    },
+    "States/Empty.dc.html": {
+      "x": 0,
+      "y": 800,
+      "w": 640,
+      "h": 520,
+      "title": "空态 · 无参数",
+      "page": "states"
+    },
+    "States/Dark.dc.html": {
+      "x": 720,
+      "y": 800,
+      "w": 640,
+      "h": 740,
+      "title": "深色模式",
+      "page": "states"
+    },
+    "Directions/Quiet.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 640,
+      "h": 700,
+      "title": "备选 A · 极简纸面",
+      "page": "directions"
+    },
+    "Directions/Command.dc.html": {
+      "x": 720,
+      "y": 0,
+      "w": 640,
+      "h": 720,
+      "title": "备选 B · 命令面板",
+      "page": "directions"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "States/Edit.dc.html",
+    "States/Nested.dc.html",
+    "States/Empty.dc.html",
+    "States/Dark.dc.html",
+    "Directions/Quiet.dc.html",
+    "Directions/Command.dc.html"
+  ],
+  "notes": {
+    "states-title": {
+      "x": 0,
+      "y": -270,
+      "text": "推荐方案 · 这一页就是定稿方向",
+      "kind": "title1",
+      "maxW": 2080,
+      "page": "states"
+    },
+    "directions-title": {
+      "x": 0,
+      "y": -270,
+      "text": "其他风格 · 仅供对照，可忽略",
+      "kind": "title1",
+      "maxW": 1360,
+      "page": "directions"
+    }
+  },
+  "designSystems": []
+}
