@@ -36,7 +36,7 @@ JVS 低代码平台综合增强：设计器（逻辑/表单/列表/流程）操�
 
 ### [Azure DevOps 优化](https://openuserjs.org/scripts/11ze/Azure_DevOps_%E4%BC%98%E5%8C%96)
 
-自动识别 Azure DevOps 页面后启用；提交页标签改用主题强调色，Ctrl+滚轮平移 Monaco 编辑器。
+自动识别 Azure DevOps 页面后启用；提交页标签改用主题强调色，提交标题可复制（入口在行尾“更多选项”菜单），Ctrl+滚轮平移 Monaco 编辑器。
 
 ### [哔哩哔哩优化](https://openuserjs.org/scripts/11ze/%E5%93%94%E5%93%A9%E5%93%94%E5%93%A9%E4%BC%98%E5%8C%96)
 
