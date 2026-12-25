@@ -272,6 +272,14 @@ function loadScriptSandbox({
       querySelectorAll(selector) { return html.querySelectorAll(selector); },
     },
     getComputedStyle(element) {
+      const resolveColorProp = (val) => {
+        if (val !== 'currentColor') return val;
+        for (let cur = element; cur; cur = cur.parentElement) {
+          const c = cur.style.getPropertyValue('color') || cur.__color;
+          if (c) return c;
+        }
+        return 'rgb(0, 0, 0)';
+      };
       return {
         color: element.__color ?? element.style.getPropertyValue('color') ?? 'rgb(0, 0, 0)',
         backgroundColor: element.__backgroundColor ?? element.style.getPropertyValue('background-color') ?? 'rgba(0, 0, 0, 0)',
@@ -294,9 +302,11 @@ function loadScriptSandbox({
         backgroundImage: element.__backgroundImage ?? 'none',
         textIndent: element.__textIndent ?? '0px',
         filter: element.style.getPropertyValue('filter') || element.__filter || 'none',
-        fill: element.__fill ?? 'rgb(0, 0, 0)',
-        stroke: element.__stroke ?? 'none',
+        fill: resolveColorProp(element.__fill ?? 'rgb(0, 0, 0)'),
+        stroke: resolveColorProp(element.__stroke ?? 'none'),
         position: element.__position ?? 'static',
+        pointerEvents: element.__pointerEvents ?? 'auto',
+        zIndex: element.__zIndex ?? 'auto',
         width: element.__width ?? 'auto',
         height: element.__height ?? 'auto',
       };
@@ -1901,7 +1911,7 @@ test('性能契约：DOM 读写分离消除写后脏读，渐变背景不触发 
   sandbox.__menuCommands['切换']();
   assert.equal(nodes[0].getAttribute('data-11ze-fallback-bg'), '', '漏网暗底仍应被兜底');
   assert.ok(relativeLuminance(parseRgbOutput(nodes[40].style.getPropertyValue('background-color'))) > 0.85, '内联暗底仍应翻亮');
-  assert.ok(forcedRecalcs <= 2, `写后脏读 forcedRecalcs 应 <= 2，实际 ${forcedRecalcs}`);
+  assert.ok(forcedRecalcs <= 3, `写后脏读 forcedRecalcs 应 <= 3（含过渡冻结提交），实际 ${forcedRecalcs}`);
   assert.equal(forcedLayouts, 0, `强制同步回流 forcedLayouts 应为 0，实际 ${forcedLayouts}`);
   assert.equal(rectReads, 0, `渐变背景不得触发 getBoundingClientRect，实际 ${rectReads}`);
 });
@@ -2637,4 +2647,233 @@ test('DOM 前景兜底：按真实有效背景执行 APCA 闭环（覆盖漏网�
 
   assert.equal(innerSpan.getAttribute('data-11ze-fallback-fg'), null, '保留强调色按钮内的透明白字不应被误改色');
   assert.equal(innerSpan.style.getPropertyValue('color'), '', '保留强调色按钮内的透明白字应保持原状');
+});
+
+test('同批次 SVG 防双反：父元素兜底改亮 color 后，currentColor SVG 不得再叠加 invert', () => {
+  const actionWrap = createElementStub('div');
+  actionWrap.__color = 'rgb(97, 102, 109)';
+  actionWrap.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  const currentColorSvg = createElementStub('svg');
+  const currentColorPath = createElementStub('path');
+  currentColorPath.__fill = 'currentColor';
+  currentColorSvg.appendChild(currentColorPath);
+  actionWrap.appendChild(currentColorSvg);
+
+  const hardcodedSvg = createElementStub('svg');
+  const hardcodedPath = createElementStub('path');
+  hardcodedPath.__fill = 'rgb(97, 102, 109)';
+  hardcodedSvg.appendChild(hardcodedPath);
+
+  const sandbox = loadScriptSandbox({ media: [actionWrap, hardcodedSvg] });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(actionWrap.getAttribute('data-11ze-fallback-fg'), '', '父容器应触发前景兜底改亮');
+  assert.ok(relativeLuminance(parseRgbOutput(actionWrap.style.getPropertyValue('color'))) > 0.5, '父容器 color 应改为浅色');
+  assert.equal(currentColorSvg.getAttribute('data-11ze-monochrome-invert'), null, 'currentColor SVG 不得再叠加 invert');
+  assert.equal(hardcodedSvg.getAttribute('data-11ze-monochrome-invert'), '', '硬编码深色 SVG 仍应反色');
+});
+
+test('CORS 镜像注入后重评已反色 SVG：CSS 改亮图标撤销 invert，硬编码深色图标保留', async () => {
+  const flushMicrotasks = () => new Promise((r) => setImmediate(r));
+  const pending = [];
+  const corsSheet = {
+    href: 'https://cdn.example.com/theme.css',
+    get cssRules() { throw new Error('SecurityError'); },
+  };
+  const cssDrivenSvg = createElementStub('svg');
+  const cssDrivenPath = createElementStub('path');
+  cssDrivenSvg.appendChild(cssDrivenPath);
+  const hardcodedSvg = createElementStub('svg');
+  const hardcodedPath = createElementStub('path');
+  hardcodedPath.__fill = 'rgb(97, 102, 109)';
+  hardcodedSvg.appendChild(hardcodedPath);
+
+  const sandbox = loadScriptSandbox({
+    media: [cssDrivenSvg, hardcodedSvg],
+    styleSheets: [corsSheet],
+    fetchImpl(url) {
+      return new Promise((resolve) => {
+        pending.push({ url, resolve });
+      });
+    },
+  });
+  sandbox.CSSStyleSheet = class {
+    replaceSync() {
+      this.cssRules = [createRuleStub({ selectorText: '.theme-icon', declarations: { color: '#61666d' } })];
+    }
+  };
+  const origCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    const res = origCs(el);
+    if (el === cssDrivenPath) {
+      const hasMirror = sandbox.document.head.querySelectorAll('style[data-11ze-mirror]').length > 0;
+      res.fill = hasMirror ? 'rgb(205, 209, 215)' : 'rgb(97, 102, 109)';
+    }
+    return res;
+  };
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(cssDrivenSvg.getAttribute('data-11ze-monochrome-invert'), '', 'CORS 未返回前 cssDrivenSvg 先被反色');
+  assert.equal(hardcodedSvg.getAttribute('data-11ze-monochrome-invert'), '', 'hardcodedSvg 被反色');
+
+  pending[0].resolve({ ok: true, text: async () => '.theme-icon { color: #61666d; }' });
+  await flushMicrotasks();
+  await flushMicrotasks();
+  sandbox.__flushFrames();
+
+  assert.equal(cssDrivenSvg.getAttribute('data-11ze-monochrome-invert'), null, 'CORS 镜像注入改亮后应撤销 invert');
+  assert.equal(hardcodedSvg.getAttribute('data-11ze-monochrome-invert'), '', '硬编码深色 SVG 仍应保留 invert');
+});
+
+test('装饰性固定背景图层双向处理：暗色压暗/亮色淡化/重扫稳态/关闭零残留/负例不误伤', () => {
+  const { buildBaseCss } = loadScriptHooks();
+  const darkBase = buildBaseCss('dark');
+  const lightBase = buildBaseCss('light');
+  assert.match(darkBase, /\[data-11ze-backdrop-dim\]\s*\{[^}]*filter:\s*brightness\(0\.13\)\s*!important/);
+  assert.match(lightBase, /\[data-11ze-backdrop-dim\]\s*\{[^}]*opacity:\s*0\.08\s*!important/);
+  assert.doesNotMatch(lightBase, /brightness\(0\.13\)/);
+
+  const makeBackdrop = (overrides = {}) => {
+    const el = createElementStub('div');
+    el.__position = 'fixed';
+    el.__pointerEvents = 'none';
+    el.__zIndex = '0';
+    el.__backgroundImage = 'url("https://i0.hdslb.com/bfs/static/jinkela/long/images/dynamic/bg.png@1c.avif")';
+    el.__rect = { width: 1280, height: 480 };
+    Object.assign(el, overrides);
+    return el;
+  };
+
+  const hit = makeBackdrop();
+  const withChild = makeBackdrop();
+  withChild.appendChild(createElementStub('span'));
+  const withText = makeBackdrop({ textContent: '水印' });
+  const pointerAuto = makeBackdrop({ __pointerEvents: 'auto' });
+  const highZ = makeBackdrop({ __zIndex: '100' });
+  const staticPos = makeBackdrop({ __position: 'static' });
+  const smallBox = makeBackdrop({ __rect: { width: 200, height: 60 } });
+  const gradientOnly = makeBackdrop({ __backgroundImage: 'linear-gradient(180deg, #d3e9e8, #fff)' });
+  const customFilter = makeBackdrop({ __filter: 'blur(8px)' });
+
+  const sandbox = loadScriptSandbox({
+    media: [hit, withChild, withText, pointerAuto, highZ, staticPos, smallBox, gradientOnly, customFilter],
+  });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(hit.getAttribute('data-11ze-backdrop-dim'), '', '纯装饰固定背景层应打标压暗');
+  for (const [label, el] of [
+    ['含子节点', withChild],
+    ['含文本', withText],
+    ['pointer-events: auto', pointerAuto],
+    ['z-index: 100', highZ],
+    ['position: static', staticPos],
+    ['小尺寸', smallBox],
+    ['纯渐变', gradientOnly],
+    ['已有 filter', customFilter],
+  ]) {
+    assert.equal(el.getAttribute('data-11ze-backdrop-dim'), null, `${label} 不应被打标压暗`);
+  }
+
+  // 重扫稳态：自身规则产生的 computed filter 不得剥离标记
+  hit.__filter = 'brightness(0.13)';
+  sandbox.__observers[0].callback([{ type: 'attributes', target: hit, attributeName: 'class' }]);
+  assert.equal(hit.getAttribute('data-11ze-backdrop-dim'), '', '重扫不得剥离自身压暗标记');
+
+  // 关闭零残留
+  sandbox.__menuCommands['切换']();
+  assert.equal(hit.getAttribute('data-11ze-backdrop-dim'), null, '关闭后应移除压暗标记');
+
+  // 暗转亮模式命中淡化且关闭零残留
+  const lightHit = makeBackdrop();
+  const lightSandbox = loadScriptSandbox({ media: [lightHit] });
+  lightSandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  lightSandbox.__menuCommands['切换']();
+  assert.equal(lightHit.getAttribute('data-11ze-backdrop-dim'), '', '暗转亮模式应对纯装饰固定背景层打标淡化');
+  lightSandbox.__menuCommands['切换']();
+  assert.equal(lightHit.getAttribute('data-11ze-backdrop-dim'), null, '暗转亮关闭后应移除淡化标记');
+});
+
+test('过渡态防双反：含 color/fill transition 的按钮在开启与关闭再开启时不误触发兜底和 SVG invert，且无残留冻结样式', () => {
+  const hasFreezeStyle = (head) => head.querySelectorAll('style').some((s) => /transition:\s*none\s*!important/.test(s.textContent || ''));
+
+  // 场景 A：镜像样式 + ON-1 -> OFF -> ON-2 循环
+  const btn = createElementStub('a');
+  btn.className = 'btn';
+  btn.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  const svg = createElementStub('svg');
+  const svgPath = createElementStub('path');
+  svgPath.__fill = 'currentColor';
+  svg.appendChild(svgPath);
+  btn.appendChild(svg);
+
+  const sheet = {
+    cssRules: [createRuleStub({ selectorText: '.btn', declarations: { color: '#1f2328' } })],
+  };
+  const sandbox = loadScriptSandbox({ media: [btn], styleSheets: [sheet] });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+
+  let committedBtnColor = 'rgb(31, 35, 40)';
+  const origCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    const mirrorExists = sandbox.document.head.querySelectorAll('style[data-11ze-mirror]').some((s) => /\.btn\s*\{/.test(s.textContent || ''));
+    const targetBtnColor = mirrorExists ? 'rgb(230, 234, 239)' : 'rgb(31, 35, 40)';
+    if (hasFreezeStyle(sandbox.document.head)) committedBtnColor = targetBtnColor;
+    if (el === btn) {
+      return { ...origCs(el), color: el.style.getPropertyValue('color') || committedBtnColor };
+    }
+    if (el === svgPath) {
+      return { ...origCs(el), fill: btn.style.getPropertyValue('color') || committedBtnColor };
+    }
+    return origCs(el);
+  };
+
+  // ON-1
+  sandbox.__menuCommands['切换']();
+  assert.equal(btn.getAttribute('data-11ze-fallback-fg'), null, 'ON-1 含 transition 按钮不应误触发 fg 兜底');
+  assert.equal(svg.getAttribute('data-11ze-monochrome-invert'), null, 'ON-1 子 currentColor SVG 不应被反色');
+  assert.equal(hasFreezeStyle(sandbox.document.head), false, 'ON-1 返回后不得残留冻结样式');
+
+  // OFF
+  sandbox.__menuCommands['切换']();
+  assert.equal(hasFreezeStyle(sandbox.document.head), false, 'OFF 返回后不得残留冻结样式');
+
+  // ON-2
+  sandbox.__menuCommands['切换']();
+  assert.equal(btn.getAttribute('data-11ze-fallback-fg'), null, 'ON-2 含 transition 按钮不应误触发 fg 兜底');
+  assert.equal(svg.getAttribute('data-11ze-monochrome-invert'), null, 'ON-2 子 currentColor SVG 不应被反色');
+  assert.equal(hasFreezeStyle(sandbox.document.head), false, 'ON-2 返回后不得残留冻结样式');
+
+  // 场景 B：增量 DOM 中 planFgFallback 改色带 transition 的父元素 + 子 currentColor SVG
+  const dynBtn = createElementStub('a');
+  dynBtn.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  const dynSvg = createElementStub('svg');
+  const dynPath = createElementStub('path');
+  dynPath.__fill = 'currentColor';
+  dynSvg.appendChild(dynPath);
+  dynBtn.appendChild(dynSvg);
+
+  let committedDynColor = 'rgb(31, 35, 40)';
+  const prevCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    const inlineColor = dynBtn.style.getPropertyValue('color');
+    const targetDynColor = inlineColor || 'rgb(31, 35, 40)';
+    if (hasFreezeStyle(sandbox.document.head)) committedDynColor = targetDynColor;
+    if (el === dynBtn) return { ...prevCs(el), color: committedDynColor };
+    if (el === dynPath) return { ...prevCs(el), fill: committedDynColor };
+    return prevCs(el);
+  };
+
+  sandbox.document.body.appendChild(dynBtn);
+  sandbox.__observers[0].callback([{
+    type: 'childList',
+    target: sandbox.document.body,
+    addedNodes: [dynBtn],
+    removedNodes: [],
+  }]);
+  assert.equal(dynBtn.getAttribute('data-11ze-fallback-fg'), '', '增量无镜像按钮应触发 fg 兜底');
+  assert.equal(dynSvg.getAttribute('data-11ze-monochrome-invert'), null, '增量 transition 父元素改色后子 currentColor SVG 不应被反色');
+  assert.equal(hasFreezeStyle(sandbox.document.head), false, '增量回调返回后不得残留冻结样式');
 });

@@ -21,12 +21,15 @@
   const TOGGLE_CONTAINER_ID = '11ze-reverse-color-mode-toggle-container';
   const TOGGLE_BUTTON_ID = '11ze-reverse-color-mode-toggle-button';
   const MIRROR_ATTR = 'data-11ze-mirror';
+  const FREEZE_ATTR = 'data-11ze-freeze';
   const MONO_INVERT_ATTR = 'data-11ze-monochrome-invert';
+  const BACKDROP_DIM_ATTR = 'data-11ze-backdrop-dim';
   const FALLBACK_BG_ATTR = 'data-11ze-fallback-bg';
   const FALLBACK_FG_ATTR = 'data-11ze-fallback-fg';
   const FALLBACK_BD_ATTR = 'data-11ze-fallback-bd';
   const SHADOW_BASE_KEY = '__11ze_shadow_base__';
   const SHADOW_BASE_CSS = '[data-11ze-monochrome-invert] { filter: invert(1) brightness(0.92) !important; }';
+  const TRANSITION_FREEZE_CSS = '*, *::before, *::after { transition: none !important; }';
   const VIDEO_OVERLAY_SELECTOR = '.web-player-danmaku, .danmaku-item-container, .bpx-player-dm-wrap, .bpx-player-dm-root, .bilibili-player-video-danmaku, .dplayer-danmaku, .art-danmuku';
   const VIDEO_OVERLAY_HINT_RE = /danmak|dm-|danmuk/i;
   const VIDEO_OVERLAY_RULE_RE = /\.(?:bili-danmaku-x-[a-z0-9_-]*|web-player-danmaku|danmaku-item-container|bpx-player-dm-[a-z0-9_-]*|bilibili-player-video-danmaku|dplayer-danmaku|art-danmuku)(?=$|[\s:.[>+~])/i;
@@ -1316,6 +1319,9 @@
 
   function buildBaseCss(target) {
     const profile = TARGET_PROFILES[target] ?? TARGET_PROFILES.dark;
+    const backdropDecl = target === 'dark'
+      ? 'filter: brightness(0.13) !important;'
+      : 'opacity: 0.08 !important;';
     return `
       html {
         color-scheme: ${target} !important;
@@ -1330,6 +1336,10 @@
 
       [data-11ze-monochrome-invert] {
         filter: invert(1) brightness(0.92) !important;
+      }
+
+      [${BACKDROP_DIM_ATTR}] {
+        ${backdropDecl}
       }
 
       [id='${TOGGLE_BUTTON_ID}']:focus-visible {
@@ -1512,6 +1522,8 @@
     target: 'dark',
     sessionId: 0,
     suppressObserver: false,
+    transitionFreezeDepth: 0,
+    transitionFreezeNodes: [],
     baseStyle: null,
     toggleContainer: null,
     toggleButton: null,
@@ -1552,6 +1564,7 @@
       svgUrlPending: new Map(),
       bgRasterPending: new Map(),
       patchedMono: new Set(),
+      patchedBackdrop: new Set(),
       patchedFallback: new Set(),
     },
   };
@@ -1572,6 +1585,46 @@
     } finally {
       discardObserverRecords();
       state.suppressObserver = false;
+    }
+  }
+
+  function mountTransitionFreeze(root) {
+    const host = root === document ? (document.head || document.documentElement) : root;
+    if (!host) return;
+    const styleEl = document.createElement('style');
+    styleEl.setAttribute(FREEZE_ATTR, '');
+    styleEl.textContent = TRANSITION_FREEZE_CSS;
+    withObserverSuppressed(() => {
+      host.appendChild(styleEl);
+    });
+    state.transitionFreezeNodes.push({ root, styleEl });
+  }
+
+  function withTransitionsFrozen(fn) {
+    if (state.transitionFreezeDepth === 0) {
+      mountTransitionFreeze(document);
+      for (const shadowRoot of state.sheets.shadows.keys()) {
+        mountTransitionFreeze(shadowRoot);
+      }
+    }
+    state.transitionFreezeDepth++;
+    try {
+      return fn();
+    } finally {
+      state.transitionFreezeDepth--;
+      if (state.transitionFreezeDepth === 0) {
+        const nodes = state.transitionFreezeNodes;
+        state.transitionFreezeNodes = [];
+        for (let i = 0; i < nodes.length; i++) {
+          const probe = nodes[i].root === document ? document.documentElement : nodes[i].root.host;
+          if (probe) void getComputedStyle(probe).color;
+        }
+        withObserverSuppressed(() => {
+          for (let i = 0; i < nodes.length; i++) {
+            nodes[i].styleEl.remove();
+          }
+        });
+      }
     }
   }
 
@@ -1611,7 +1664,7 @@
   }
 
   function isOwnStyleNode(node) {
-    return node === state.baseStyle || Boolean(node?.hasAttribute?.(MIRROR_ATTR));
+    return node === state.baseStyle || Boolean(node?.hasAttribute?.(MIRROR_ATTR) || node?.hasAttribute?.(FREEZE_ATTR));
   }
 
   function isStylesheetLink(node) {
@@ -2062,9 +2115,11 @@
       if (existing) {
         existing.remove();
         mirrorMap.delete(key);
+        return true;
       }
-      return;
+      return false;
     }
+    let changed = false;
     let styleEl = mirrorMap.get(key);
     if (!styleEl) {
       styleEl = document.createElement('style');
@@ -2076,8 +2131,26 @@
         host?.appendChild(styleEl);
       }
       mirrorMap.set(key, styleEl);
+      changed = true;
     }
-    if (styleEl.textContent !== cssText) styleEl.textContent = cssText;
+    if (styleEl.textContent !== cssText) {
+      styleEl.textContent = cssText;
+      changed = true;
+    }
+    return changed;
+  }
+
+  function recheckPatchedMonoAfterStyleChange() {
+    state.dom.svgCache = new WeakMap();
+    if (state.dom.patchedMono.size > 0) {
+      scheduleUpdate({
+        scanSheets: false,
+        scanDom: true,
+        domRoots: null,
+        shallowNodes: new Set(state.dom.patchedMono),
+        prune: false,
+      });
+    }
   }
 
   function clearMirrorMap(mirrorMap) {
@@ -2111,24 +2184,23 @@
   }
 
   function applyCorsCssText(href, cssText, sessionId, anchorNode, targetCtx) {
-    if (!state.enabled || sessionId !== state.sessionId) return;
+    if (!state.enabled || sessionId !== state.sessionId) return false;
     const cacheKey = `${state.target}|${href}`;
     const cachedRewritten = state.cors.rewrittenCache.get(cacheKey);
     if (cachedRewritten !== undefined) {
       for (let i = 0; i < cachedRewritten.importKeys.length; i++) {
         fetchCorsStyleSheet(cachedRewritten.importKeys[i], sessionId, null, targetCtx);
       }
-      appendMirrorStyle(href, cachedRewritten.css, anchorNode, targetCtx);
-      return;
+      return appendMirrorStyle(href, cachedRewritten.css, anchorNode, targetCtx);
     }
-    if (typeof CSSStyleSheet !== 'function') return;
+    if (typeof CSSStyleSheet !== 'function') return false;
     let rules;
     try {
       const virtualSheet = new CSSStyleSheet();
       virtualSheet.replaceSync(cssText);
       rules = virtualSheet.cssRules;
     } catch {
-      return;
+      return false;
     }
     const importKeys = [];
     const rewritten = rewriteStyleSheetRules(rules, state.target, (importHref) => {
@@ -2136,7 +2208,7 @@
       fetchCorsStyleSheet(importHref, sessionId, null, targetCtx);
     });
     cacheSet(state.cors.rewrittenCache, cacheKey, { css: rewritten, importKeys }, 200);
-    appendMirrorStyle(href, rewritten, anchorNode, targetCtx);
+    return appendMirrorStyle(href, rewritten, anchorNode, targetCtx);
   }
 
   function fetchCorsStyleSheet(href, sessionId, anchorNode, targetCtx) {
@@ -2165,12 +2237,18 @@
           return;
         }
         state.cors.cssCache.set(href, cssText);
-        for (let i = 0; i < waiters.length; i++) {
-          const w = waiters[i];
-          if (state.enabled && w.sessionId === state.sessionId) {
-            applyCorsCssText(href, cssText, w.sessionId, w.anchorNode, w.targetCtx);
+        let mirrorChanged = false;
+        withTransitionsFrozen(() => {
+          for (let i = 0; i < waiters.length; i++) {
+            const w = waiters[i];
+            if (state.enabled && w.sessionId === state.sessionId) {
+              if (applyCorsCssText(href, cssText, w.sessionId, w.anchorNode, w.targetCtx)) {
+                mirrorChanged = true;
+              }
+            }
           }
-        }
+        });
+        if (mirrorChanged && state.enabled) recheckPatchedMonoAfterStyleChange();
       })
       .catch(() => {
         state.cors.inFlight.delete(href);
@@ -2187,10 +2265,11 @@
     if (root.styleSheets) sheets.push(...root.styleSheets);
     if (root.adoptedStyleSheets) sheets.push(...root.adoptedStyleSheets);
     const activeKeys = new Set();
+    let changed = false;
 
     if (root !== document) {
       activeKeys.add(SHADOW_BASE_KEY);
-      appendMirrorStyle(SHADOW_BASE_KEY, SHADOW_BASE_CSS, null, targetCtx);
+      if (appendMirrorStyle(SHADOW_BASE_KEY, SHADOW_BASE_CSS, null, targetCtx)) changed = true;
     }
 
     for (let i = 0; i < sheets.length; i++) {
@@ -2234,7 +2313,7 @@
         collectCachedCorsImportKeys(importHref, state.target, activeKeys);
         fetchCorsStyleSheet(importHref, state.sessionId, sheet.ownerNode ?? null, targetCtx);
       });
-      appendMirrorStyle(sheet, rewritten, sheet.ownerNode ?? null, targetCtx);
+      if (appendMirrorStyle(sheet, rewritten, sheet.ownerNode ?? null, targetCtx)) changed = true;
       state.sheets.processed.set(sheet, {
         target: state.target,
         ruleCount: rules.length,
@@ -2247,19 +2326,23 @@
       if (!activeKeys.has(key)) {
         styleEl.remove();
         mirrorMap.delete(key);
+        changed = true;
       }
     }
+    return changed;
   }
 
   function syncStyleSheets() {
-    syncStyleSheetsForRoot(DOC_ROOT_CTX, state.docObserver);
+    let changed = syncStyleSheetsForRoot(DOC_ROOT_CTX, state.docObserver);
     for (const [shadowRoot, shadowState] of state.sheets.shadows) {
       if (shadowRoot.host?.isConnected === false) {
         detachShadowRoot(shadowRoot, shadowState);
+        changed = true;
         continue;
       }
-      syncStyleSheetsForRoot(shadowState.targetCtx, shadowState.observer);
+      if (syncStyleSheetsForRoot(shadowState.targetCtx, shadowState.observer)) changed = true;
     }
+    return changed;
   }
 
   const DOC_OBSERVER_OPTIONS = {
@@ -2314,6 +2397,7 @@
       targetCtx: { root: shadowRoot, mirrorMap: mirrors },
     };
     state.sheets.shadows.set(shadowRoot, shadowState);
+    if (state.transitionFreezeDepth > 0) mountTransitionFreeze(shadowRoot);
     if (state.docObserver) {
       shadowState.observer = new MutationObserver(handleMutations);
       shadowState.observer.observe(shadowRoot, DOC_OBSERVER_OPTIONS);
@@ -2395,7 +2479,7 @@
   }
 
   function pruneDisconnectedEntries() {
-    const total = state.dom.inlineBackups.size + state.dom.patchedMono.size + state.dom.patchedFallback.size + state.sheets.shadows.size;
+    const total = state.dom.inlineBackups.size + state.dom.patchedMono.size + state.dom.patchedBackdrop.size + state.dom.patchedFallback.size + state.sheets.shadows.size;
     if (total === 0) {
       state.prune.removedCount = 0;
       return;
@@ -2411,6 +2495,9 @@
     }
     for (const el of state.dom.patchedMono) {
       if (el.isConnected === false) state.dom.patchedMono.delete(el);
+    }
+    for (const el of state.dom.patchedBackdrop) {
+      if (el.isConnected === false) state.dom.patchedBackdrop.delete(el);
     }
     for (const el of state.dom.patchedFallback) {
       if (el.isConnected === false) state.dom.patchedFallback.delete(el);
@@ -2511,6 +2598,8 @@
           else w.element.setAttribute(w.attr, w.value);
           if (w.kind === 'mono-add') state.dom.patchedMono.add(w.element);
           else if (w.kind === 'mono-remove') state.dom.patchedMono.delete(w.element);
+          else if (w.kind === 'backdrop-add') state.dom.patchedBackdrop.add(w.element);
+          else if (w.kind === 'backdrop-remove') state.dom.patchedBackdrop.delete(w.element);
           else if (w.kind === 'fallback') state.dom.patchedFallback.add(w.element);
         }
         if (touchedInlineEls) applyWriteList(plan.styleWrites, touchedInlineEls);
@@ -2659,12 +2748,60 @@
     plan.attrWrites.push({ element, attr: FALLBACK_BD_ATTR, value: '', kind: 'fallback' });
   }
 
+  function planBackdropRemovalIfPatched(element, attrWrites) {
+    if (state.dom.patchedBackdrop.has(element)) {
+      attrWrites.push({ element, attr: BACKDROP_DIM_ATTR, value: null, kind: 'backdrop-remove' });
+    }
+  }
+
+  function planDecorativeBackdropDim(element, cs, plan) {
+    if ((element.childElementCount ?? 0) !== 0) {
+      planBackdropRemovalIfPatched(element, plan.attrWrites);
+      return;
+    }
+    if (cs.position !== 'fixed' || cs.pointerEvents !== 'none') {
+      planBackdropRemovalIfPatched(element, plan.attrWrites);
+      return;
+    }
+    if (cs.zIndex && cs.zIndex !== 'auto' && Number.parseInt(cs.zIndex, 10) > 0) {
+      planBackdropRemovalIfPatched(element, plan.attrWrites);
+      return;
+    }
+    if (!cs.backgroundImage || cs.backgroundImage === 'none' || !/\burl\(/i.test(cs.backgroundImage)) {
+      planBackdropRemovalIfPatched(element, plan.attrWrites);
+      return;
+    }
+    if ((element.textContent || '').trim() !== '') {
+      planBackdropRemovalIfPatched(element, plan.attrWrites);
+      return;
+    }
+    // 已打标元素的 computed filter 来自脚本自身压暗规则，重扫时不能据此撤回
+    if (!state.dom.patchedBackdrop.has(element) && cs.filter && cs.filter !== 'none') {
+      return;
+    }
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    const box = resolveBgIconBox(element, cs);
+    if (!box || vw <= 0 || vh <= 0 || box.width < vw * 0.8 || box.height < Math.min(vh * 0.35, 240)) {
+      planBackdropRemovalIfPatched(element, plan.attrWrites);
+      return;
+    }
+    if (!state.dom.patchedBackdrop.has(element)) {
+      plan.attrWrites.push({ element, attr: BACKDROP_DIM_ATTR, value: '', kind: 'backdrop-add' });
+    }
+  }
+
   function planElementComputedFallbacks(element, patchedInlineBg, target, plan, effectiveBgMap) {
     const cs = getComputedStyle(element);
     const bgRaw = cs.backgroundColor;
     const bg = (!bgRaw || bgRaw === 'rgba(0, 0, 0, 0)' || bgRaw === 'transparent') ? null : parseColorCached(bgRaw);
     const fg = parseColorCached(cs.color);
     const pendingBgRgba = planBgFallback(element, bg, patchedInlineBg, target, plan);
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') {
+      planDecorativeBackdropDim(element, cs, plan);
+    } else {
+      planBackdropRemovalIfPatched(element, plan.attrWrites);
+    }
     if (!patchedInlineBg && !pendingBgRgba && cs.backgroundImage && cs.backgroundImage !== 'none') {
       planBgImageMonochrome(element, cs, target, plan);
     } else {
@@ -2698,18 +2835,38 @@
 
     const effectiveBgMap = new Map();
     const readPlan = createPatchPlan();
+    const batchSvgs = [];
     for (let i = startIdx; i < endIdx; i++) {
       const element = elements[i];
       if (!element || element.isConnected === false) continue;
       const upper = element.tagName?.toUpperCase();
-      if (upper === 'SVG' || upper === 'IMG') {
-        const analysis = upper === 'SVG' ? analyzeSvgMonochrome(element) : analyzeImgMonochrome(element);
-        planMonochromeFlag(element, analysis, target, readPlan.attrWrites);
+      if (upper === 'SVG') {
+        batchSvgs.push(element);
+        continue;
+      }
+      if (upper === 'IMG') {
+        planMonochromeFlag(element, analyzeImgMonochrome(element), target, readPlan.attrWrites);
         continue;
       }
       planElementComputedFallbacks(element, patchedInlineBgSet.has(element), target, readPlan, effectiveBgMap);
     }
-    flushPatchPlan(readPlan);
+    if (batchSvgs.length === 0) {
+      flushPatchPlan(readPlan);
+      return;
+    }
+    const runSvgPhase = () => {
+      flushPatchPlan(readPlan);
+      const svgPlan = createPatchPlan();
+      const invalidateCache = readPlan.styleWrites.length > 0;
+      for (let i = 0; i < batchSvgs.length; i++) {
+        const svg = batchSvgs[i];
+        if (invalidateCache) state.dom.svgCache.delete(svg);
+        planMonochromeFlag(svg, analyzeSvgMonochrome(svg), target, svgPlan.attrWrites);
+      }
+      flushPatchPlan(svgPlan);
+    };
+    if (readPlan.styleWrites.length > 0) withTransitionsFrozen(runSvgPhase);
+    else runSvgPhase();
   }
 
   function processChunkedQueue() {
@@ -2762,6 +2919,8 @@
     withObserverSuppressed(() => {
       for (const el of state.dom.patchedMono) el.removeAttribute(MONO_INVERT_ATTR);
       state.dom.patchedMono.clear();
+      for (const el of state.dom.patchedBackdrop) el.removeAttribute(BACKDROP_DIM_ATTR);
+      state.dom.patchedBackdrop.clear();
       for (const el of state.dom.patchedFallback) {
         el.removeAttribute(FALLBACK_BG_ATTR);
         el.removeAttribute(FALLBACK_FG_ATTR);
@@ -2775,9 +2934,25 @@
 
   function runPass(pass) {
     if (!state.enabled || !state.baseStyle) return;
-    if (pass.prune) pruneDisconnectedEntries();
-    if (pass.scanSheets) syncStyleSheets();
-    if (pass.scanDom) syncDomPatcher(pass.domRoots, pass.shallowNodes);
+    const execute = () => {
+      if (pass.prune) pruneDisconnectedEntries();
+      const sheetsChanged = pass.scanSheets ? syncStyleSheets() : false;
+      if (sheetsChanged) {
+        state.dom.svgCache = new WeakMap();
+        if (!pass.scanDom && state.dom.patchedMono.size > 0) {
+          scheduleUpdate({
+            scanSheets: false,
+            scanDom: true,
+            domRoots: null,
+            shallowNodes: new Set(state.dom.patchedMono),
+            prune: false,
+          });
+        }
+      }
+      if (pass.scanDom) syncDomPatcher(pass.domRoots, pass.shallowNodes);
+    };
+    if (pass.scanSheets) withTransitionsFrozen(execute);
+    else execute();
   }
 
   function hasPendingWork() {
@@ -3079,10 +3254,15 @@
     const detectedInfo = cached === 'light' || cached === 'dark' ? null : detectTargetInfo();
     state.target = detectedInfo ? detectedInfo.target : cached;
     if (!deferUntilReady) writeStorage(localStorage, LAST_TARGET_KEY, state.target);
-    state.baseStyle = GM_addStyle(buildBaseCss(state.target));
-    if (deferUntilReady) return;
-    startObserving();
-    runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
+    if (deferUntilReady) {
+      state.baseStyle = GM_addStyle(buildBaseCss(state.target));
+      return;
+    }
+    withTransitionsFrozen(() => {
+      state.baseStyle = GM_addStyle(buildBaseCss(state.target));
+      startObserving();
+      runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
+    });
     if (detectedInfo && !detectedInfo.hasOpaque && document.readyState !== 'complete') {
       scheduleLoadTargetRecheck();
     }
@@ -3092,16 +3272,18 @@
     if (!state.enabled || !state.baseStyle) return;
     const { target: detected, hasOpaque } = measureOriginalTargetInfo();
     writeStorage(localStorage, LAST_TARGET_KEY, detected);
-    if (detected !== state.target) {
-      state.sessionId++;
-      state.target = detected;
-      state.baseStyle.textContent = buildBaseCss(state.target);
-      clearMirrors();
-      clearDomPatches();
-      updateToggleButton();
-    }
-    startObserving();
-    runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
+    withTransitionsFrozen(() => {
+      if (detected !== state.target) {
+        state.sessionId++;
+        state.target = detected;
+        state.baseStyle.textContent = buildBaseCss(state.target);
+        clearMirrors();
+        clearDomPatches();
+        updateToggleButton();
+      }
+      startObserving();
+      runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
+    });
     if (!hasOpaque && !fromWindowLoad && document.readyState !== 'complete') {
       scheduleLoadTargetRecheck();
     }
@@ -3110,13 +3292,15 @@
   function removeMode() {
     state.sessionId++;
     stopObserving();
-    clearMirrors();
-    clearDomPatches();
-    state.sheets.shadows.clear();
-    if (state.baseStyle) {
-      state.baseStyle.remove();
-      state.baseStyle = null;
-    }
+    withTransitionsFrozen(() => {
+      clearMirrors();
+      clearDomPatches();
+      state.sheets.shadows.clear();
+      if (state.baseStyle) {
+        state.baseStyle.remove();
+        state.baseStyle = null;
+      }
+    });
   }
 
   function getEffectivePageTone() {
