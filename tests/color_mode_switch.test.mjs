@@ -217,6 +217,12 @@ function loadScriptSandbox({
   fetchImpl = null,
   ImageImpl = null,
   locationHref = 'https://example.com/',
+  top = null,
+  parent = null,
+  childFrames = [],
+  standalone = false,
+  postMessageImpl = null,
+  scrollHeight = 800,
 } = {}) {
   const domListeners = new Map();
   const windowListeners = new Map();
@@ -225,6 +231,7 @@ function loadScriptSandbox({
   const head = createElementStub('head');
   const body = createElementStub('body');
   const html = createElementStub('html');
+  html.scrollHeight = scrollHeight;
   html.appendChild(head);
   html.appendChild(body);
   for (const element of media) body.appendChild(element);
@@ -350,6 +357,15 @@ function loadScriptSandbox({
     },
   };
   sandbox.window = sandbox;
+  sandbox.top = top ?? sandbox;
+  sandbox.parent = parent ?? top ?? sandbox;
+  sandbox.frames = childFrames;
+  sandbox.__postedMessages = [];
+  sandbox.postMessage = (data, targetOrigin) => {
+    sandbox.__postedMessages.push({ data, targetOrigin });
+    if (postMessageImpl) postMessageImpl(data, targetOrigin);
+  };
+  if (standalone) sandbox.__COLOR_MODE_SWITCH_STANDALONE__ = true;
   sandbox.addEventListener = (type, handler) => { windowListeners.set(type, handler); };
   sandbox.__domListeners = domListeners;
   sandbox.__windowListeners = windowListeners;
@@ -519,7 +535,7 @@ test('判向：暗 body/html/透明 body 下暗 main 判 light，亮底判 dark'
 test('元数据与右上角贴边角标基本契约', () => {
   const header = readUserScriptHeader();
   assert.match(header, /@run-at\s+document-start/);
-  assert.ok(header.includes('@noframes'));
+  assert.ok(!header.includes('@noframes'));
   assert.equal((header.match(/\/\/ @description/g) ?? []).length, 1);
   assert.match(header, /@description\s+.*\d{4}-\d{2}-\d{2}/);
 
@@ -3760,4 +3776,442 @@ test('回归 H：MutationObserver、Prune 与 window.load 边界', () => {
   dmCard.className = 'normal-card';
   s6.__observers[0].callback([{ type: 'attributes', attributeName: 'class', target: dmCard }]);
   assert.equal(dmCard.getAttribute('data-11ze-fallback-bg'), '', '移除弹幕类名后应恢复背景兜底');
+});
+
+test('子帧隔离：不挂载角标按钮、不注册油猴菜单、不读写 localStorage，独立预览标记维持顶层行为', () => {
+  const { STORAGE_KEY } = loadScriptHooks();
+  const parentMsgs = [];
+  const fakeTop = {
+    postMessage(data, targetOrigin) {
+      parentMsgs.push({ data, targetOrigin });
+    },
+  };
+  let storageReads = 0;
+  let storageWrites = 0;
+  const trackedStorage = {
+    getItem() {
+      storageReads++;
+      return 'true';
+    },
+    setItem() {
+      storageWrites++;
+    },
+  };
+
+  const child = loadScriptSandbox({
+    top: fakeTop,
+    parent: fakeTop,
+    storage: trackedStorage,
+  });
+  assert.equal(getToggleButton(child).container, undefined, '子帧不得挂载切换角标');
+  assert.equal(Object.keys(child.__menuCommands).length, 0, '子帧不得注册油猴菜单');
+  assert.equal(storageReads, 0, '子帧不得读取 localStorage');
+  assert.equal(storageWrites, 0, '子帧不得写入 localStorage');
+  assert.equal(child.__styleCalls.length, 0, '未收到父帧指令前子帧不得注入样式');
+  assert.equal(parentMsgs.length, 1, '子帧启动时应向父帧发起一次状态查询');
+  assert.deepEqual({ ...parentMsgs[0].data }, {
+    source: '11ze-color-mode-switch',
+    type: 'query',
+  });
+
+  const standaloneMsgs = [];
+  const fakeOuter = {
+    postMessage(data, targetOrigin) {
+      standaloneMsgs.push({ data, targetOrigin });
+    },
+  };
+  const preview = loadScriptSandbox({
+    top: fakeOuter,
+    parent: fakeOuter,
+    standalone: true,
+    storage: createStorageStub({ [STORAGE_KEY]: 'true' }),
+  });
+  assert.ok(getToggleButton(preview).container, '独立预览模式应维持顶层挂按钮行为');
+  assert.equal(typeof preview.__menuCommands['切换'], 'function', '独立预览模式应注册菜单');
+  assert.equal(preview.__styleCalls.length, 1, '独立预览模式应按本地存储直接应用样式');
+  assert.equal(standaloneMsgs.length, 0, '独立预览模式不得向外部父帧发送 query');
+});
+
+test('buildBaseCss（子帧透明底保护）：isSubframe 为 true 时保留 color-scheme 与前景色，不强制覆写 html background-color', () => {
+  const { buildBaseCss } = loadScriptHooks();
+  const topDark = buildBaseCss('dark', false);
+  const subDark = buildBaseCss('dark', true);
+  assert.match(buildBaseCss('dark'), /html\s*\{[^}]*background-color:\s*#101010/);
+  assert.match(topDark, /html\s*\{[^}]*background-color:\s*#101010/);
+  assert.match(topDark, /\[id='11ze-reverse-color-mode-toggle-button'\]:focus-visible/);
+
+  assert.match(subDark, /color-scheme:\s*dark\s*!important/);
+  assert.match(subDark, /html\s*\{[^}]*color:\s*#eef1f4/);
+  assert.doesNotMatch(subDark, /html\s*\{[^}]*background-color:/, '子帧不得强塞实心底色');
+  assert.doesNotMatch(subDark, /11ze-reverse-color-mode-toggle-button/, '子帧不含角标焦点环规则');
+
+  const subLight = buildBaseCss('light', true);
+  assert.match(subLight, /color-scheme:\s*light\s*!important/);
+  assert.doesNotMatch(subLight, /html\s*\{[^}]*background-color:/);
+});
+
+test('SheetRewriter：改写声明中的 color-scheme（单声明与多声明规则）', () => {
+  const { rewriteStyleSheetRules } = loadScriptHooks();
+
+  const singleLight = [createRuleStub({ selectorText: ':root', declarations: { 'color-scheme': 'light' } })];
+  assert.match(rewriteStyleSheetRules(singleLight, 'dark'), /color-scheme:\s*dark;/);
+  assert.equal(rewriteStyleSheetRules(singleLight, 'light'), '', '同向 color-scheme 不冗余输出');
+
+  const multiGiscus = [
+    createRuleStub({
+      selectorText: 'main',
+      declarations: {
+        '--color-fg-default': '#262626',
+        '--color-canvas-default': '#fff',
+        'color-scheme': 'light',
+      },
+    }),
+  ];
+  const rewrittenDark = rewriteStyleSheetRules(multiGiscus, 'dark');
+  assert.match(rewrittenDark, /--11ze-fg--color-fg-default:/);
+  assert.match(rewrittenDark, /--11ze-bg--color-canvas-default:/);
+  assert.match(rewrittenDark, /color-scheme:\s*dark;/);
+
+  const singleDark = [createRuleStub({ selectorText: ':root', declarations: { 'color-scheme': 'dark' } })];
+  assert.match(rewriteStyleSheetRules(singleDark, 'light'), /color-scheme:\s*light;/);
+  assert.equal(rewriteStyleSheetRules(singleDark, 'dark'), '');
+
+  const multiLight = [
+    createRuleStub({
+      selectorText: 'main',
+      declarations: {
+        '--color-fg-default': '#e7e9ea',
+        'color-scheme': 'dark',
+      },
+    }),
+  ];
+  assert.match(rewriteStyleSheetRules(multiLight, 'light'), /color-scheme:\s*light;/);
+});
+
+function wireParentChild(parentWin, childWin) {
+  if (!parentWin.frames.includes(childWin)) parentWin.frames.push(childWin);
+}
+
+test('父子帧协同（Giscus 端到端场景）：开启、跨域主题改色、关闭零残留与方向纠偏', async () => {
+  const { STORAGE_KEY } = loadScriptHooks();
+  const parent = loadScriptSandbox({
+    storage: createStorageStub({ [STORAGE_KEY]: 'true' }),
+    locationHref: 'https://weekly.tw93.fun/posts/248/',
+  });
+  parent.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+
+  const giscusLocalSheet = {
+    ownerNode: createElementStub('style'),
+    cssRules: [
+      createRuleStub({
+        selectorText: '.gsc-reactions-count:after',
+        declarations: { color: 'var(--color-fg-default)' },
+      }),
+      createRuleStub({
+        selectorText: '.gsc-comment',
+        declarations: { 'background-color': 'var(--color-canvas-default)' },
+      }),
+      createRuleStub({
+        selectorText: '.gsc-social-reaction-summary-item',
+        declarations: { 'background-color': 'var(--color-neutral-muted)' },
+      }),
+      createRuleStub({
+        selectorText: '.gsc-comment-box-textarea',
+        declarations: { 'background-color': 'var(--color-btn-bg)' },
+      }),
+    ],
+  };
+  const giscusThemeLink = createElementStub('link');
+  const giscusCorsSheet = {
+    ownerNode: giscusThemeLink,
+    href: 'https://weekly.tw93.fun/styles/giscus-light.css?v=163fc2c4',
+    get cssRules() {
+      throw new Error('SecurityError');
+    },
+  };
+  const giscusCorsCss = `main {
+    --color-fg-default: #262626;
+    --color-canvas-default: #fff;
+    --color-neutral-muted: #f5f5f5;
+    --color-btn-bg: #f5f5f5;
+    color-scheme: light;
+  }`;
+
+  const child = loadScriptSandbox({
+    top: parent,
+    parent,
+    locationHref: 'https://giscus.app/zh-CN/widget',
+    styleSheets: [giscusLocalSheet, giscusCorsSheet],
+    fetchImpl: () => Promise.resolve({ ok: true, text: () => Promise.resolve(giscusCorsCss) }),
+  });
+  child.CSSStyleSheet = class {
+    replaceSync(text) {
+      this.cssRules = text.includes('--color-fg-default')
+        ? [createRuleStub({
+            selectorText: 'main',
+            declarations: {
+              '--color-fg-default': '#262626',
+              '--color-canvas-default': '#fff',
+              '--color-neutral-muted': '#f5f5f5',
+              '--color-btn-bg': '#f5f5f5',
+              'color-scheme': 'light',
+            },
+          })]
+        : [];
+    }
+  };
+  const childProxy = {
+    postMessage(data, targetOrigin) {
+      child.__windowListeners.get('message')?.({ data, origin: targetOrigin, source: parent });
+    },
+  };
+  wireParentChild(parent, childProxy);
+  parent.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'query' },
+    source: childProxy,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(child.__styleElements.length, 1, '子帧应注入基础样式');
+  assert.doesNotMatch(child.__styleElements[0].textContent, /html\s*\{[^}]*background-color:/, '子帧基础样式保留透明底');
+  assert.match(child.__styleElements[0].textContent, /color-scheme:\s*dark\s*!important/);
+
+  const mirrors = child.document.head.querySelectorAll('style[data-11ze-mirror]').map((el) => el.textContent).join('\n');
+  assert.match(mirrors, /--11ze-fg--color-fg-default:/, 'Giscus 前景变量应生成暗向分身');
+  assert.match(mirrors, /--11ze-bg--color-canvas-default:/, 'Giscus 画布背景变量应生成暗向分身');
+  assert.match(mirrors, /--11ze-bg--color-neutral-muted:/, 'Giscus 表情回应背景变量应生成暗向分身');
+  assert.match(mirrors, /--11ze-bg--color-btn-bg:/, 'Giscus 输入框背景变量应生成暗向分身');
+  assert.match(mirrors, /color-scheme:\s*dark;/, 'Giscus 主题表 color-scheme 应切为 dark');
+
+  // 父页关闭 → 子帧彻底清理
+  parent.__menuCommands['切换']();
+  assert.equal(child.document.head.querySelectorAll('style[data-11ze-mirror]').length, 0, '关闭后子帧应移除镜像');
+  assert.equal(child.__styleElements[0].isConnected, false, '关闭后子帧应移除基础样式');
+  assert.equal(child.__observers[0].disconnected, true, '关闭后子帧应断开 MutationObserver');
+
+  // 父页 loading 态缓存 dark，DOMContentLoaded 纠偏为 light → 子帧同步切至 light
+  const recParent = loadScriptSandbox({
+    storage: createStorageStub({ [STORAGE_KEY]: 'true', '11ze_color_mode_switch_last_target': 'dark' }),
+    readyState: 'loading',
+  });
+  const recChild = loadScriptSandbox({
+    top: recParent,
+    parent: recParent,
+    styleSheets: [giscusLocalSheet],
+  });
+  const recChildProxy = {
+    postMessage(data, targetOrigin) {
+      recChild.__windowListeners.get('message')?.({ data, origin: targetOrigin, source: recParent });
+    },
+  };
+  recParent.frames.push(recChildProxy);
+  recParent.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'query' },
+    source: recChildProxy,
+  });
+  assert.match(recChild.__styleElements[0].textContent, /color-scheme:\s*dark\s*!important/);
+
+  recParent.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  recParent.document.readyState = 'interactive';
+  recParent.__domListeners.get('DOMContentLoaded')();
+  assert.match(recChild.__styleElements[0].textContent, /color-scheme:\s*light\s*!important/, '父页纠偏后子帧应同步切换为 light');
+});
+
+test('父子帧协同（loading 态与延迟 iframe）：loading 期只注基础表，DOMContentLoaded 后启动扫描；未同步补发 query；iframe load 补推', () => {
+  const { STORAGE_KEY } = loadScriptHooks();
+  const parentMsgs = [];
+  const fakeParent = {
+    postMessage(data, targetOrigin) {
+      parentMsgs.push({ data, targetOrigin });
+    },
+  };
+
+  // 子帧 loading 期收到 sync(enabled: true, target: 'dark')
+  const loadingChild = loadScriptSandbox({
+    top: fakeParent,
+    parent: fakeParent,
+    readyState: 'loading',
+    styleSheets: [
+      {
+        ownerNode: createElementStub('style'),
+        cssRules: [createRuleStub({ selectorText: 'p', declarations: { color: '#222222' } })],
+      },
+    ],
+  });
+  loadingChild.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'sync', enabled: true, target: 'dark' },
+    source: fakeParent,
+  });
+  assert.equal(loadingChild.__styleElements.length, 1, 'loading 期应先注入基础样式');
+  assert.equal(loadingChild.__observers.length, 0, 'loading 期不得提前启动 MutationObserver');
+
+  loadingChild.document.readyState = 'interactive';
+  loadingChild.__domListeners.get('DOMContentLoaded')();
+  assert.equal(loadingChild.__observers.length, 1, 'DOMContentLoaded 后应启动观察器');
+  assert.ok(loadingChild.document.head.querySelectorAll('style[data-11ze-mirror]').length > 0, 'DOMContentLoaded 后应扫描样式表');
+
+  // 若 loading 期收到开启后又在 DOMContentLoaded 前收到关闭，就绪后不得启动
+  const cancelledChild = loadScriptSandbox({
+    top: fakeParent,
+    parent: fakeParent,
+    readyState: 'loading',
+  });
+  cancelledChild.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'sync', enabled: true, target: 'dark' },
+    source: fakeParent,
+  });
+  cancelledChild.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'sync', enabled: false, target: 'dark' },
+    source: fakeParent,
+  });
+  cancelledChild.document.readyState = 'interactive';
+  cancelledChild.__domListeners.get('DOMContentLoaded')();
+  assert.equal(cancelledChild.__observers.length, 0, '已取消后 DOMContentLoaded 不得启动观察器');
+
+  // 首次 query 丢失时 DOMContentLoaded 补发 query
+  const retryMsgs = [];
+  const retryParent = {
+    postMessage(data, targetOrigin) {
+      retryMsgs.push({ data, targetOrigin });
+    },
+  };
+  const retryChild = loadScriptSandbox({
+    top: retryParent,
+    parent: retryParent,
+    readyState: 'loading',
+  });
+  assert.equal(retryMsgs.length, 1);
+  retryChild.document.readyState = 'interactive';
+  retryChild.__domListeners.get('DOMContentLoaded')();
+  assert.equal(retryMsgs.length, 2, '未同步时 DOMContentLoaded 应补发 query');
+
+  // 父页开启状态下 iframe load 捕获事件补推 sync
+  const top = loadScriptSandbox({ storage: createStorageStub({ [STORAGE_KEY]: 'true' }) });
+  const lateFrameMsgs = [];
+  const iframeEl = createElementStub('iframe');
+  iframeEl.contentWindow = {
+    postMessage(data, targetOrigin) {
+      lateFrameMsgs.push({ data, targetOrigin });
+    },
+  };
+  top.__domListeners.get('load')({ target: iframeEl });
+  assert.equal(lateFrameMsgs.length, 1, 'iframe load 应向 contentWindow 推送 sync');
+  assert.deepEqual({ ...lateFrameMsgs[0].data }, {
+    source: '11ze-color-mode-switch',
+    type: 'sync',
+    enabled: true,
+    target: 'dark',
+  });
+});
+
+test('父子帧协同（多层嵌套与来源校验）：top → mid → leaf 双向时序中继，拒绝伪造 source', () => {
+  const { STORAGE_KEY } = loadScriptHooks();
+
+  // 时序 A：mid 先拿到 sync，leaf 后 query
+  const topA = loadScriptSandbox({ storage: createStorageStub({ [STORAGE_KEY]: 'true' }) });
+  const midA = loadScriptSandbox({ top: topA, parent: topA });
+  const leafA = loadScriptSandbox({ top: topA, parent: midA });
+
+  const midAProxy = { postMessage(data, targetOrigin) { midA.__windowListeners.get('message')?.({ data, origin: targetOrigin, source: topA }); } };
+  const leafAProxy = { postMessage(data, targetOrigin) { leafA.__windowListeners.get('message')?.({ data, origin: targetOrigin, source: midA }); } };
+  topA.frames.push(midAProxy);
+  midA.frames.push(leafAProxy);
+
+  topA.__windowListeners.get('message')?.({ data: { source: '11ze-color-mode-switch', type: 'query' }, source: midAProxy });
+  assert.equal(midA.__styleElements.length, 1, 'mid 应先同步到 dark');
+  midA.__windowListeners.get('message')?.({ data: { source: '11ze-color-mode-switch', type: 'query' }, source: leafAProxy });
+  assert.equal(leafA.__styleElements.length, 1, 'leaf 后发起 query 应立即收到 mid 转发的 sync');
+
+  // 时序 B：leaf 先 query（此时 mid 未同步），之后 mid 收到 sync 并主动广播给 leaf
+  const topB = loadScriptSandbox({ storage: createStorageStub({ [STORAGE_KEY]: 'true' }) });
+  const midB = loadScriptSandbox({ top: topB, parent: topB });
+  const leafB = loadScriptSandbox({ top: topB, parent: midB });
+
+  const midBProxy = { postMessage(data, targetOrigin) { midB.__windowListeners.get('message')?.({ data, origin: targetOrigin, source: topB }); } };
+  const leafBProxy = { postMessage(data, targetOrigin) { leafB.__windowListeners.get('message')?.({ data, origin: targetOrigin, source: midB }); } };
+  topB.frames.push(midBProxy);
+  midB.frames.push(leafBProxy);
+
+  midB.__windowListeners.get('message')?.({ data: { source: '11ze-color-mode-switch', type: 'query' }, source: leafBProxy });
+  assert.equal(leafB.__styleElements.length, 0, 'mid 未同步前不得向 leaf 误发状态');
+  topB.__windowListeners.get('message')?.({ data: { source: '11ze-color-mode-switch', type: 'query' }, source: midBProxy });
+  assert.equal(midB.__styleElements.length, 1, 'mid 收到 top 状态');
+  assert.equal(leafB.__styleElements.length, 1, 'mid 收到 sync 后应主动广播给 leaf');
+
+  // 来源校验：拒绝伪造 source 的 sync 与不在 frames 中的 query
+  const intruderMsgs = [];
+  const intruder = { postMessage(data, targetOrigin) { intruderMsgs.push({ data, targetOrigin }); } };
+  leafB.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'sync', enabled: false, target: 'light' },
+    source: intruder,
+  });
+  assert.equal(leafB.__styleElements[0].isConnected, true, '非父帧发送的 sync 必须被忽略');
+
+  topB.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'query' },
+    source: intruder,
+  });
+  assert.equal(intruderMsgs.length, 0, '非直接子帧发送的 query 必须被拒绝');
+});
+
+test('子帧纯视频保护：铺满视口的 video 播放器子帧不应用改色，普通含 video 的长文子帧正常改色', () => {
+  const fakeParent = { postMessage() {} };
+
+  // 场景 A：就绪态纯视频播放器子帧（640×360，video 铺满视口）
+  const playerVideo = createElementStub('video');
+  playerVideo.__rect = { width: 640, height: 360 };
+  const playerFrame = loadScriptSandbox({
+    top: fakeParent,
+    parent: fakeParent,
+    media: [playerVideo],
+    scrollHeight: 360,
+  });
+  playerFrame.innerWidth = 640;
+  playerFrame.innerHeight = 360;
+  playerFrame.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'sync', enabled: true, target: 'light' },
+    source: fakeParent,
+  });
+  assert.equal(playerFrame.__styleElements.length, 0, '纯视频播放器子帧不得注入基础样式');
+  assert.equal(playerFrame.__observers.length, 0, '纯视频播放器子帧不得启动观察器');
+
+  // 场景 B：loading 期先收到 sync 注入了基础表，DOMContentLoaded 后检出纯视频并撤回
+  const lateVideo = createElementStub('video');
+  lateVideo.__rect = { width: 640, height: 360 };
+  const latePlayerFrame = loadScriptSandbox({
+    top: fakeParent,
+    parent: fakeParent,
+    readyState: 'loading',
+    media: [lateVideo],
+    scrollHeight: 360,
+  });
+  latePlayerFrame.innerWidth = 640;
+  latePlayerFrame.innerHeight = 360;
+  latePlayerFrame.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'sync', enabled: true, target: 'dark' },
+    source: fakeParent,
+  });
+  assert.equal(latePlayerFrame.__styleElements.length, 1);
+  latePlayerFrame.document.readyState = 'interactive';
+  latePlayerFrame.__domListeners.get('DOMContentLoaded')();
+  assert.equal(latePlayerFrame.__styleElements[0].isConnected, false, '就绪后检出纯视频应撤回基础样式');
+  assert.equal(latePlayerFrame.__observers.length, 0, '就绪后检出纯视频不得启动观察器');
+
+  // 场景 C：含小尺寸 video 的长文子帧正常改色
+  const inlineVideo = createElementStub('video');
+  inlineVideo.__rect = { width: 320, height: 180 };
+  const articleFrame = loadScriptSandbox({
+    top: fakeParent,
+    parent: fakeParent,
+    media: [inlineVideo],
+    scrollHeight: 1600,
+  });
+  articleFrame.innerWidth = 640;
+  articleFrame.innerHeight = 360;
+  articleFrame.__windowListeners.get('message')?.({
+    data: { source: '11ze-color-mode-switch', type: 'sync', enabled: true, target: 'dark' },
+    source: fakeParent,
+  });
+  assert.equal(articleFrame.__styleElements.length, 1, '长文含视频子帧应正常应用改色');
+  assert.equal(articleFrame.__observers.length, 1, '长文含视频子帧应启动观察器');
 });

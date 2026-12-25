@@ -1,12 +1,11 @@
 // ==UserScript==
 // @name         亮暗色切换
 // @namespace    https://github.com/11ze
-// @version      0.3.4
+// @version      0.3.5
 // @description  2026-12-25 升级双向动态 OKLCH 改色引擎：引入 APCA-W3 感知对比度闭环与有效背景合成、CSS Color 4 半变量颜色函数解析（Tailwind v3 等）、零模糊 box-shadow 语义分层与保留背景边框保护；保留 CSSOM 镜像、CSS 变量三角色分身、双向单色图标与右上角纯平四分之一圆贴边角标
 // @author       11ze
 // @match        *://*/*
 // @run-at       document-start
-// @noframes
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJjdXJyZW50Q29sb3IiIGQ9Ik0xMiAyMmM1LjUyMyAwIDEwLTQuNDc3IDEwLTEwYzAtLjQ2My0uNjk0LS41NC0uOTMzLS4xNDNhNi41IDYuNSAwIDEgMS04LjkyNC04LjkyNEMxMi41NCAyLjY5MyAxMi40NjMgMiAxMiAyQzYuNDc3IDIgMiA2LjQ3NyAyIDEyczQuNDc3IDEwIDEwIDEwIi8+PC9zdmc+
 // @grant        GM_addStyle
 // @grant        GM_registerMenuCommand
@@ -18,6 +17,9 @@
 
   const STORAGE_KEY = '11ze_color_mode_switch_reverse_color_mode';
   const LAST_TARGET_KEY = '11ze_color_mode_switch_last_target';
+  const FRAME_MSG_SOURCE = '11ze-color-mode-switch';
+  const FRAME_MSG_SYNC = 'sync';
+  const FRAME_MSG_QUERY = 'query';
   const TOGGLE_CONTAINER_ID = '11ze-reverse-color-mode-toggle-container';
   const TOGGLE_BUTTON_ID = '11ze-reverse-color-mode-toggle-button';
   const MIRROR_ATTR = 'data-11ze-mirror';
@@ -842,7 +844,9 @@
     'outline', 'outline-color', 'column-rule', 'column-rule-color',
   ]);
   const SHADOW_PROPS = new Set(['box-shadow', 'text-shadow']);
-  const RELEVANT_PROPS = new Set([...BG_PROPS, ...FG_PROPS, ...BD_PROPS, ...SHADOW_PROPS, 'scrollbar-color']);
+  const RELEVANT_PROPS = new Set([...BG_PROPS, ...FG_PROPS, ...BD_PROPS, ...SHADOW_PROPS, 'scrollbar-color', 'color-scheme']);
+  const COLOR_SCHEME_LIGHT_RE = /\blight\b/i;
+  const COLOR_SCHEME_DARK_RE = /\bdark\b/i;
   const PENDING_SHORTHAND_MAP = new Map([
     ['background-color', ['background']],
     ['background-image', ['background']],
@@ -1354,6 +1358,11 @@
     return false;
   }
 
+  function rewriteColorSchemeValue(rawValue, target) {
+    const re = target === 'dark' ? COLOR_SCHEME_LIGHT_RE : COLOR_SCHEME_DARK_RE;
+    return re.test(rawValue) ? target : rawValue;
+  }
+
   function rewriteStyleDeclarations(style, target, selectorText) {
     const length = style.length ?? 0;
     if (length === 0) return EMPTY_ARRAY;
@@ -1362,6 +1371,14 @@
       if (!prop) return EMPTY_ARRAY;
       const isCustom = prop.charCodeAt(0) === CH_DASH && prop.charCodeAt(1) === CH_DASH;
       if (!isCustom && !RELEVANT_PROPS.has(prop)) return EMPTY_ARRAY;
+      if (!isCustom && prop === 'color-scheme') {
+        const rawValue = style.getPropertyValue(prop);
+        if (!rawValue) return EMPTY_ARRAY;
+        const rewritten = rewriteColorSchemeValue(rawValue, target);
+        if (rewritten === rawValue) return EMPTY_ARRAY;
+        const priority = style.getPropertyPriority(prop);
+        return [`${prop}: ${rewritten}${priority ? ` !${priority}` : ''}`];
+      }
       if (!isCustom && prop !== 'scrollbar-color' && prop !== 'background' && prop !== 'background-color') {
         const rawValue = style.getPropertyValue(prop);
         if (rawValue) {
@@ -1415,6 +1432,14 @@
           if (!prop.startsWith('--11ze-')) {
             const customOut = rewriteCustomProperty(prop, rawValue, style.getPropertyPriority(prop), target);
             for (let j = 0; j < customOut.length; j++) output.push(customOut[j]);
+          }
+          continue;
+        }
+        if (prop === 'color-scheme') {
+          const rewritten = rewriteColorSchemeValue(rawValue, target);
+          if (rewritten !== rawValue) {
+            const priority = style.getPropertyPriority(prop);
+            output.push(`${prop}: ${rewritten}${priority ? ` !${priority}` : ''}`);
           }
           continue;
         }
@@ -1553,15 +1578,21 @@
     return chunks.join('\n');
   }
 
-  function buildBaseCss(target) {
+  function buildBaseCss(target, isSubframe) {
     const profile = TARGET_PROFILES[target] ?? TARGET_PROFILES.dark;
     const backdropDecl = target === 'dark'
       ? 'filter: brightness(0.13) !important;'
       : 'opacity: 0.08 !important;';
+    const bgRule = isSubframe ? '' : `\n        background-color: ${profile.pageBg};`;
+    const focusRule = isSubframe ? '' : `
+
+      [id='${TOGGLE_BUTTON_ID}']:focus-visible {
+        outline: 2px solid ${target === 'dark' ? '#e4e4e7' : '#18181b'};
+        outline-offset: -2px;
+      }`;
     return `
       html {
-        color-scheme: ${target} !important;
-        background-color: ${profile.pageBg};
+        color-scheme: ${target} !important;${bgRule}
         color: ${profile.pageFg};
       }
 
@@ -1576,12 +1607,7 @@
 
       [${BACKDROP_DIM_ATTR}] {
         ${backdropDecl}
-      }
-
-      [id='${TOGGLE_BUTTON_ID}']:focus-visible {
-        outline: 2px solid ${target === 'dark' ? '#e4e4e7' : '#18181b'};
-        outline-offset: -2px;
-      }
+      }${focusRule}
     `;
   }
 
@@ -1753,9 +1779,22 @@
     return el;
   }
 
+  function isSubframeWindow() {
+    if (window.__COLOR_MODE_SWITCH_STANDALONE__) return false;
+    try {
+      const topWin = window.top;
+      return Boolean(topWin && topWin !== window);
+    } catch {
+      return true;
+    }
+  }
+
+  const IS_SUBFRAME = isSubframeWindow();
+
   const state = {
-    enabled: readState(localStorage),
+    enabled: IS_SUBFRAME ? false : readState(localStorage),
     target: 'dark',
+    frameSynced: false,
     sessionId: 0,
     styleEpoch: 0,
     suppressObserver: false,
@@ -3736,7 +3775,7 @@
 
   function handleMutations(records) {
     if (state.suppressObserver) return;
-    if (state.enabled && document.body && !state.toggleButton?.isConnected) {
+    if (!IS_SUBFRAME && state.enabled && document.body && !state.toggleButton?.isConnected) {
       mountToggleButton();
     }
     const batch = {
@@ -3889,14 +3928,16 @@
     state.target = detectedInfo ? detectedInfo.target : cached;
     if (!deferUntilReady) writeStorage(localStorage, LAST_TARGET_KEY, state.target);
     if (deferUntilReady) {
-      state.baseStyle = GM_addStyle(buildBaseCss(state.target));
+      state.baseStyle = GM_addStyle(buildBaseCss(state.target, IS_SUBFRAME));
+      broadcastFrameState();
       return;
     }
     withTransitionsFrozen(() => {
-      state.baseStyle = GM_addStyle(buildBaseCss(state.target));
+      state.baseStyle = GM_addStyle(buildBaseCss(state.target, IS_SUBFRAME));
       startObserving();
       runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
     });
+    broadcastFrameState();
     if (detectedInfo && !detectedInfo.hasOpaque && document.readyState !== 'complete') {
       scheduleLoadTargetRecheck();
     }
@@ -3913,11 +3954,12 @@
       });
       return;
     }
+    const targetChanged = detected !== state.target;
     withTransitionsFrozen(() => {
-      if (detected !== state.target) {
+      if (targetChanged) {
         state.sessionId++;
         state.target = detected;
-        state.baseStyle.textContent = buildBaseCss(state.target);
+        state.baseStyle.textContent = buildBaseCss(state.target, IS_SUBFRAME);
         clearMirrors();
         clearDomPatches();
         updateToggleButton();
@@ -3925,12 +3967,14 @@
       startObserving();
       runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
     });
+    if (targetChanged) broadcastFrameState();
     if (!hasOpaque && !fromWindowLoad && document.readyState !== 'complete') {
       scheduleLoadTargetRecheck();
     }
   }
 
   function removeMode() {
+    state.enabled = false;
     state.sessionId++;
     stopObserving();
     withTransitionsFrozen(() => {
@@ -3942,6 +3986,7 @@
         state.baseStyle = null;
       }
     });
+    broadcastFrameState();
   }
 
   function getEffectivePageTone() {
@@ -3965,7 +4010,7 @@
   }
 
   function mountToggleButton() {
-    if (state.toggleButton?.isConnected || !document.body) return;
+    if (IS_SUBFRAME || state.toggleButton?.isConnected || !document.body) return;
     const container = createEl('div', STYLES.container, { id: TOGGLE_CONTAINER_ID });
     const icon = createMoonIcon();
     const button = createEl('button', STYLES.button, { id: TOGGLE_BUTTON_ID, type: 'button' });
@@ -4015,6 +4060,7 @@
   }
 
   function updateToggleButton() {
+    if (IS_SUBFRAME) return;
     if (state.enabled && !state.toggleButton?.isConnected && document.body) {
       mountToggleButton();
       return;
@@ -4037,6 +4083,7 @@
   }
 
   function toggleMode() {
+    if (IS_SUBFRAME) return;
     const next = !state.enabled;
     if (!writeState(localStorage, next)) return;
     state.enabled = next;
@@ -4065,10 +4112,154 @@
     };
   }
 
-  GM_registerMenuCommand('切换', toggleMode);
+  function buildFrameSyncMessage() {
+    return {
+      source: FRAME_MSG_SOURCE,
+      type: FRAME_MSG_SYNC,
+      enabled: state.enabled,
+      target: state.target,
+    };
+  }
+
+  function postToChildFrame(frameWin, payload) {
+    if (!frameWin || frameWin === window) return;
+    try {
+      frameWin.postMessage(payload, '*');
+    } catch {}
+  }
+
+  function broadcastFrameState() {
+    const childFrames = window.frames;
+    const len = childFrames?.length ?? 0;
+    if (len === 0) return;
+    const payload = buildFrameSyncMessage();
+    for (let i = 0; i < len; i++) {
+      postToChildFrame(childFrames[i], payload);
+    }
+  }
+
+  function isDirectChildWindow(source) {
+    if (!source || source === window) return false;
+    const childFrames = window.frames;
+    const len = childFrames?.length ?? 0;
+    for (let i = 0; i < len; i++) {
+      if (childFrames[i] === source) return true;
+    }
+    return false;
+  }
+
+  function requestParentFrameState() {
+    if (!IS_SUBFRAME) return;
+    try {
+      window.parent?.postMessage({ source: FRAME_MSG_SOURCE, type: FRAME_MSG_QUERY }, '*');
+    } catch {}
+  }
+
+  function isPureVideoSubframe() {
+    if (!IS_SUBFRAME) return false;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (!(vw > 0 && vh > 0)) return false;
+    const docHeight = document.documentElement?.scrollHeight ?? 0;
+    if (docHeight > vh * 1.15) return false;
+    const videos = document.querySelectorAll?.('video');
+    if (!videos || videos.length === 0) return false;
+    for (let i = 0; i < videos.length; i++) {
+      const rect = videos[i].getBoundingClientRect?.();
+      if (rect && rect.width >= vw * 0.8 && rect.height >= vh * 0.8) return true;
+    }
+    return false;
+  }
+
+  function runSubframeReadyPass() {
+    if (!state.enabled || !state.baseStyle) return;
+    if (isPureVideoSubframe()) {
+      removeMode();
+      return;
+    }
+    withTransitionsFrozen(() => {
+      startObserving();
+      runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
+    });
+  }
+
+  function applySubframeState(enabled, target) {
+    if (typeof enabled !== 'boolean' || (target !== 'light' && target !== 'dark')) return;
+    state.frameSynced = true;
+    if (!enabled) {
+      const hadActive = state.enabled || Boolean(state.baseStyle);
+      state.target = target;
+      if (hadActive) removeMode();
+      else broadcastFrameState();
+      return;
+    }
+    const isLoading = document.readyState === 'loading';
+    if (!isLoading && isPureVideoSubframe()) {
+      state.target = target;
+      if (state.enabled || state.baseStyle) removeMode();
+      else broadcastFrameState();
+      return;
+    }
+    if (state.enabled && state.baseStyle && state.target === target) {
+      broadcastFrameState();
+      return;
+    }
+    state.enabled = true;
+    state.target = target;
+    state.sessionId++;
+    if (!state.baseStyle) {
+      if (isLoading) {
+        state.baseStyle = GM_addStyle(buildBaseCss(target, true));
+      } else {
+        withTransitionsFrozen(() => {
+          state.baseStyle = GM_addStyle(buildBaseCss(target, true));
+          startObserving();
+          runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
+        });
+      }
+      broadcastFrameState();
+      return;
+    }
+    withTransitionsFrozen(() => {
+      state.baseStyle.textContent = buildBaseCss(target, true);
+      clearMirrors();
+      clearDomPatches();
+      if (!isLoading) {
+        startObserving();
+        runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
+      }
+    });
+    broadcastFrameState();
+  }
+
+  function handleFrameMessage(event) {
+    const data = event?.data;
+    if (!data || data.source !== FRAME_MSG_SOURCE) return;
+    if (data.type === FRAME_MSG_SYNC) {
+      if (!IS_SUBFRAME || event.source !== window.parent) return;
+      applySubframeState(data.enabled, data.target);
+      return;
+    }
+    if (data.type === FRAME_MSG_QUERY) {
+      if (!isDirectChildWindow(event.source)) return;
+      if (IS_SUBFRAME && !state.frameSynced) return;
+      postToChildFrame(event.source, buildFrameSyncMessage());
+    }
+  }
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('message', handleFrameMessage);
+  }
+  if (!IS_SUBFRAME) {
+    GM_registerMenuCommand('切换', toggleMode);
+  }
   document.addEventListener('load', function (event) {
     if (!state.enabled || !state.baseStyle) return;
     const tag = event.target?.tagName?.toUpperCase();
+    if (tag === 'IFRAME') {
+      postToChildFrame(event.target?.contentWindow, buildFrameSyncMessage());
+      return;
+    }
     if (tag === 'LINK') {
       if (isStylesheetLink(event.target)) {
         scheduleUpdate({ scanSheets: true, scanDom: false, domRoots: null, shallowNodes: null, prune: false });
@@ -4083,16 +4274,30 @@
     if (hasPendingWork()) scheduleRafFlush();
   });
 
-  if (state.enabled) {
-    applyMode(document.readyState === 'loading');
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      mountToggleButton();
-      refreshTargetAfterLoad(false);
-    });
+  if (IS_SUBFRAME) {
+    requestParentFrameState();
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function () {
+        if (!state.frameSynced) {
+          requestParentFrameState();
+          return;
+        }
+        runSubframeReadyPass();
+      });
+    }
   } else {
-    mountToggleButton();
+    if (state.enabled) {
+      applyMode(document.readyState === 'loading');
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function () {
+        mountToggleButton();
+        refreshTargetAfterLoad(false);
+        if (state.enabled) broadcastFrameState();
+      });
+    } else {
+      mountToggleButton();
+    }
   }
 })();
