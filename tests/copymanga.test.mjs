@@ -19,8 +19,20 @@ const sourcePath = path.join(currentDir, '../src/copymanga.user.js');
 const GM_KEY = 'copymangaShujiaChapters';
 const MIRROR_KEY = 'copymanga-shujia-chapters-11ze';
 
+function emitChildList(node) {
+  let cur = node;
+  while (cur) {
+    if (typeof cur._onChildList === 'function') {
+      cur._onChildList(node);
+      return;
+    }
+    cur = cur.parentNode;
+  }
+}
+
 function makeEl(tag = 'div', classes = [], attrs = {}) {
   const classSet = new Set(classes);
+  let text = '';
   const el = {
     tagName: tag.toUpperCase(),
     tag: tag.toLowerCase(),
@@ -28,7 +40,6 @@ function makeEl(tag = 'div', classes = [], attrs = {}) {
     children: [],
     parentElement: null,
     parentNode: null,
-    textContent: '',
     disabled: false,
     type: '',
     listeners: {},
@@ -46,6 +57,15 @@ function makeEl(tag = 'div', classes = [], attrs = {}) {
         classSet.add(n);
       }
     },
+    get textContent() {
+      return text;
+    },
+    set textContent(val) {
+      const next = String(val ?? '');
+      const hadContent = text.length > 0 || el.children.length > 0;
+      text = next;
+      if (hadContent || next.length > 0) emitChildList(el);
+    },
     getAttribute(name) {
       return Object.prototype.hasOwnProperty.call(el.attrs, name) ? el.attrs[name] : null;
     },
@@ -57,6 +77,7 @@ function makeEl(tag = 'div', classes = [], attrs = {}) {
       child.parentNode = el;
       child.parentElement = el;
       el.children.push(child);
+      emitChildList(el);
       return child;
     },
     removeChild(child) {
@@ -65,6 +86,7 @@ function makeEl(tag = 'div', classes = [], attrs = {}) {
         el.children.splice(idx, 1);
         child.parentNode = null;
         child.parentElement = null;
+        emitChildList(el);
       }
       return child;
     },
@@ -186,6 +208,7 @@ function loadScript(options = {}) {
   const lsData = new Map(Object.entries(options.lsInit ?? {}));
   const gmWrites = [];
   const lsWrites = [];
+  const styles = [];
   const timers = [];
   const observerRecords = [];
 
@@ -199,14 +222,74 @@ function loadScript(options = {}) {
     href: `https://www.copy5000.com${options.pathname ?? '/web/person/shujia'}`,
   };
 
+  const liveObserver = Boolean(options.liveObserver);
+  const maxMicrotaskTicks = options.maxMicrotaskTicks ?? 25;
+  let deliveryQueued = false;
+  let microtaskTicks = 0;
+  let loopError = null;
+
+  function matchesObservedTarget(observedTarget, mutatedNode) {
+    let cur = mutatedNode;
+    while (cur) {
+      if (cur === observedTarget) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  function deliverObservers() {
+    deliveryQueued = false;
+    if (loopError) return;
+    for (const obs of observerRecords) {
+      if (!obs.active || obs.queue.length === 0) continue;
+      const records = obs.queue.splice(0);
+      try {
+        obs.cb(records, obs);
+      } catch (error) {
+        loopError = error;
+        return;
+      }
+    }
+  }
+
+  function notifyChildList(target) {
+    if (!liveObserver || loopError) return;
+    let queuedAny = false;
+    for (const obs of observerRecords) {
+      if (!obs.active) continue;
+      const hits = obs.observed.some((entry) => entry.opts?.childList && matchesObservedTarget(entry.target, target));
+      if (!hits) continue;
+      obs.queue.push({ type: 'childList', target });
+      queuedAny = true;
+    }
+    if (queuedAny && !deliveryQueued) {
+      deliveryQueued = true;
+      globalThis.queueMicrotask(deliverObservers);
+    }
+  }
+
+  if (liveObserver) {
+    doc.body._onChildList = notifyChildList;
+  }
+
   class FakeMutationObserver {
     constructor(cb) {
       this.cb = cb;
       this.observed = [];
+      this.queue = [];
+      this.active = false;
       observerRecords.push(this);
     }
     observe(target, opts) {
       this.observed.push({ target, opts });
+      this.active = true;
+    }
+    takeRecords() {
+      return this.queue.splice(0);
+    }
+    disconnect() {
+      this.active = false;
+      this.queue.length = 0;
     }
   }
 
@@ -215,7 +298,17 @@ function loadScript(options = {}) {
     URL,
     AbortController: globalThis.AbortController,
     MutationObserver: FakeMutationObserver,
-    queueMicrotask: (fn) => fn(),
+    queueMicrotask: liveObserver
+      ? (fn) => {
+        if (loopError) return;
+        microtaskTicks += 1;
+        if (microtaskTicks > maxMicrotaskTicks) {
+          loopError = new Error(`INFINITE_MICROTASK_LOOP after ${microtaskTicks} ticks`);
+          throw loopError;
+        }
+        globalThis.queueMicrotask(fn);
+      }
+      : (fn) => fn(),
     setTimeout: (fn, ms) => {
       const id = timers.length + 1;
       timers.push({ fn, ms, id });
@@ -233,7 +326,7 @@ function loadScript(options = {}) {
         lsData.set(k, String(v));
       },
     },
-    GM_addStyle() {},
+    GM_addStyle(css) { styles.push(String(css)); },
     GM_getValue: options.GM_getValue ?? ((k, def) => (gmData.has(k) ? gmData.get(k) : def)),
     GM_setValue: options.GM_setValue ?? ((k, v) => {
       gmWrites.push([k, structuredClone(v)]);
@@ -254,8 +347,15 @@ function loadScript(options = {}) {
     lsData,
     gmWrites,
     lsWrites,
+    styles,
     timers,
     observerRecords,
+    getMicrotaskTicks: () => microtaskTicks,
+    getLoopError: () => loopError,
+    cleanupObserver() {
+      for (const obs of observerRecords) obs.disconnect();
+      if (doc.body._onChildList === notifyChildList) delete doc.body._onChildList;
+    },
   };
 }
 
@@ -1016,4 +1116,90 @@ test('跨设备导入合并端到端：导入新记录时采纳新记录并取�
     lsInit: { [MIRROR_KEY]: JSON.stringify({ 'comic-b': { chapterId: 'ch-old', at: 100 } }) },
   });
   assert.equal(cardB.classList.contains('copymanga-11ze-unread'), false);
+});
+
+test('MutationObserver：书架页已有按钮与未读卡片时不会陷入微任务死循环', async () => {
+  const card = makeCard('comic-loop', 'ch-1');
+  const { doc, actionBar, listWrap } = buildShujiaDom([card]);
+  const env = loadScript({ doc, liveObserver: true });
+
+  try {
+    actionBar.appendChild(makeEl('span'));
+    listWrap.appendChild(makeCard('comic-loop-2', 'ch-2'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(env.getLoopError(), null);
+    assert.ok(env.getMicrotaskTicks() <= 10, `微任务次数异常：${env.getMicrotaskTicks()}`);
+    assert.equal(actionBar.querySelector('.copymanga-11ze-mark-all')?.textContent, '全部标为已读');
+    assert.equal(card.classList.contains('copymanga-11ze-unread'), true);
+    assert.equal(card.querySelector('.copymanga-11ze-badge')?.textContent, '未读');
+  } finally {
+    env.cleanupObserver();
+  }
+});
+
+test('MutationObserver：点击全部标为已读进度更新与恢复期间不会触发死循环', async () => {
+  const cardA = makeCard('a', 'a1');
+  const cardB = makeCard('b', 'b1');
+  const { doc, actionBar } = buildShujiaDom([cardA, cardB]);
+  const env = loadScript({
+    doc,
+    cookie: 'token=tok-live',
+    liveObserver: true,
+    fetch: async (url) => {
+      const offset = Number(new URL(url, 'https://www.copy5000.com').searchParams.get('offset'));
+      if (offset === 0) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            code: 200,
+            results: { total: 2, list: [{ comic: { path_word: 'a', last_chapter_id: 'a1' } }] },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          code: 200,
+          results: { total: 2, list: [{ comic: { path_word: 'b', last_chapter_id: 'b1' } }] },
+        }),
+      };
+    },
+  });
+
+  try {
+    await clickMarkAll(actionBar);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(env.getLoopError(), null);
+    assert.ok(env.getMicrotaskTicks() <= 10, `微任务次数异常：${env.getMicrotaskTicks()}`);
+    const btn = actionBar.querySelector('.copymanga-11ze-mark-all');
+    assert.equal(btn?.disabled, false);
+    assert.equal(btn?.textContent, '全部标为已读');
+    assert.equal(cardA.classList.contains('copymanga-11ze-unread'), false);
+    assert.equal(cardB.classList.contains('copymanga-11ze-unread'), false);
+  } finally {
+    env.cleanupObserver();
+  }
+});
+
+test('STYLE_CSS：卡片仅保留定位锚点不含高亮样式，保留角标样式', () => {
+  const { styles } = loadScript();
+  assert.equal(styles.length, 1);
+  const css = styles[0];
+
+  const cardRuleMatch = css.match(/\.shujialiulan\s+\.man_\s+section\.copymanga-11ze-unread\s*\{([^}]*)\}/);
+  assert.ok(cardRuleMatch, '应存在卡片定位规则');
+  const cardBody = cardRuleMatch[1];
+  assert.match(cardBody, /position:\s*relative/);
+  assert.doesNotMatch(cardBody, /background-color\s*:/);
+  assert.doesNotMatch(cardBody, /background\s*:/);
+  assert.doesNotMatch(cardBody, /box-shadow\s*:/);
+  assert.doesNotMatch(cardBody, /border-radius\s*:/);
+
+  const badgeRuleMatch = css.match(/\.shujialiulan\s+\.man_\s+section\s+\.copymanga-11ze-badge\s*\{([^}]*)\}/);
+  assert.ok(badgeRuleMatch, '应存在角标规则');
+  assert.match(badgeRuleMatch[1], /position:\s*absolute/);
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         拷贝漫画优化
 // @namespace    https://github.com/11ze
-// @version      0.0.1
+// @version      0.0.2
 // @description  2026-12-25 书架页记录每部漫画上次点击时的最新一话，高亮未读/有更新项并支持跨分页一键全部标为已读
 // @author       11ze
 // @license      MIT
@@ -381,10 +381,12 @@
 
   let markAllRunning = false;
   let markAllStatus = '';
+  let observer = null;
 
   function syncMarkAllButton(btn) {
-    btn.disabled = markAllRunning;
-    btn.textContent = markAllRunning ? markAllStatus : MARK_ALL_DEFAULT_TEXT;
+    const nextText = markAllRunning ? markAllStatus : MARK_ALL_DEFAULT_TEXT;
+    if (btn.disabled !== markAllRunning) btn.disabled = markAllRunning;
+    if (btn.textContent !== nextText) btn.textContent = nextText;
   }
 
   async function handleMarkAllClick() {
@@ -465,14 +467,19 @@
   }
 
   function syncPage() {
-    if (!isShujiaPage(location.pathname)) {
-      cleanupPage();
-      return;
-    }
-    ensureMarkAllButton();
-    const records = chapterStore.load();
-    for (const card of document.querySelectorAll(CARD_SELECTOR)) {
-      syncCard(card, records);
+    try {
+      if (!isShujiaPage(location.pathname)) {
+        cleanupPage();
+        return;
+      }
+      ensureMarkAllButton();
+      const records = chapterStore.load();
+      for (const card of document.querySelectorAll(CARD_SELECTOR)) {
+        syncCard(card, records);
+      }
+    } finally {
+      // 清掉脚本自身同步产生的 DOM 变更记录，避免无意义二次回调
+      observer?.takeRecords();
     }
   }
 
@@ -524,7 +531,7 @@
   // 监听 href 属性变化，覆盖点站点「刷新列表」时按 key 原地复用节点更新章节链接的场景
   const observeRoot = document.body || document.documentElement;
   if (observeRoot) {
-    const observer = new MutationObserver(scheduleSync);
+    observer = new MutationObserver(scheduleSync);
     observer.observe(observeRoot, {
       childList: true,
       subtree: true,
