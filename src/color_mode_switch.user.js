@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         亮暗色切换
 // @namespace    https://github.com/11ze
-// @version      0.3.0
-// @description  2026-12-25 重写为双向动态 OKLCH 样式改色引擎（暗转亮优先，兼顾亮转暗）：CSSOM 样式表镜像 + CSS 变量三角色分身 + 规则内对比度配对 + 原生 fetch 跨域 CSS 拉取 + 计算样式兜底 + 双向单色图标，原生字体光栅化零整页反相滤镜；保留墨盘按钮与键盘焦点环
+// @version      0.3.1
+// @description  2026-12-25 重写为双向动态 OKLCH 样式改色引擎（暗转亮优先，兼顾亮转暗）：CSSOM 样式表镜像 + CSS 变量三角色分身 + 规则内对比度配对 + 原生 fetch 跨域 CSS 拉取 + 计算样式兜底 + 双向单色图标，原生字体光栅化零整页反相滤镜；右上角扁平贴边角标与热区呼出
 // @author       11ze
 // @match        *://*/*
 // @run-at       document-start
@@ -1144,9 +1144,8 @@
       }
 
       [id='${TOGGLE_BUTTON_ID}']:focus-visible {
-        outline: 2px solid #fff;
-        outline-offset: 2px;
-        box-shadow: 0 0 0 5px rgba(0, 0, 0, 0.85) !important;
+        outline: 2px solid ${target === 'dark' ? '#e4e4e7' : '#18181b'};
+        outline-offset: -2px;
       }
     `;
   }
@@ -1212,74 +1211,88 @@
     return detectTargetInfo().target;
   }
 
-  const ICON_SUN_DATA_URI =
-    'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSIjZmZmIiBkPSJNMTIgMjJjNS41MjMgMCAxMC00LjQ3NyAxMC0xMGMwLS40NjMtLjY5NC0uNTQtLjkzMy0uMTQzYTYuNSA2LjUgMCAxIDEtOC45MjQtOC45MjRDMTIuNTQgMi42OTMgMTIuNDYzIDIgMTIgMkM2LjQ3NyAyIDIgNi40NzcgMiAxMnM0LjQ3NyAxMCAxMCAxMCIvPjwvc3ZnPg==';
+  const ICON_MOON_PATH =
+    'M12 22c5.523 0 10-4.477 10-10c0-.463-.694-.54-.933-.143a6.5 6.5 0 1 1-8.924-8.924C12.54 2.693 12.463 2 12 2C6.477 2 2 6.477 2 12s4.477 10 10 10';
+
+  const BADGE_THEMES = {
+    light: {
+      normal: { backgroundColor: '#f3f4f6', borderColor: '#d8dce3', color: '#27272a' },
+      active: { backgroundColor: '#18181b', borderColor: '#18181b', color: '#ffffff' },
+    },
+    dark: {
+      normal: { backgroundColor: '#1e2026', borderColor: '#323640', color: '#d4d4d8' },
+      active: { backgroundColor: '#e4e4e7', borderColor: '#e4e4e7', color: '#18181b' },
+    },
+  };
 
   const STYLES = {
     container: {
       position: 'fixed',
-      top: '20px',
-      right: '20px',
-      zIndex: '9999',
+      top: '0',
+      right: '0',
+      width: '28px',
+      height: '28px',
+      zIndex: '2147483647',
+      pointerEvents: 'none',
+      margin: '0',
+      padding: '0',
+      boxSizing: 'border-box',
     },
     button: {
-      width: '40px',
-      height: '40px',
-      borderRadius: '50%',
-      border: '1px solid rgba(255, 255, 255, 0.22)',
-      backgroundColor: '#000',
-      boxShadow: '0 2px 10px rgba(0, 0, 0, 0.28)',
-      cursor: 'pointer',
-      position: 'relative',
-      overflow: 'visible',
-      fontSize: '20px',
+      position: 'absolute',
+      top: '0',
+      right: '0',
+      zIndex: '2',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      transition: 'transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease',
+      width: '28px',
+      height: '28px',
+      minWidth: '0',
+      minHeight: '0',
+      padding: '0',
+      margin: '0',
+      borderStyle: 'solid',
+      borderTopWidth: '0',
+      borderRightWidth: '0',
+      borderBottomWidth: '1px',
+      borderLeftWidth: '1px',
+      borderRadius: '0 0 0 10px',
+      outline: 'none',
+      appearance: 'none',
+      boxSizing: 'border-box',
+      boxShadow: 'none',
+      backgroundImage: 'none',
+      cursor: 'pointer',
+      opacity: '0',
+      visibility: 'hidden',
+      pointerEvents: 'none',
+      transition: 'opacity 0.14s ease, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease',
     },
-    buttonHover: {
-      transform: 'translateY(-2px)',
-      borderColor: 'rgba(255, 255, 255, 0.55)',
-      boxShadow: '0 6px 18px rgba(0, 0, 0, 0.32)',
-    },
-    buttonNormal: {
-      transform: 'none',
-      borderColor: 'rgba(255, 255, 255, 0.22)',
-      boxShadow: '0 2px 10px rgba(0, 0, 0, 0.28)',
+    hotspot: {
+      position: 'absolute',
+      top: '0',
+      right: '0',
+      zIndex: '1',
+      width: '10px',
+      height: '10px',
+      margin: '0',
+      padding: '0',
+      border: 'none',
+      background: 'transparent',
+      pointerEvents: 'auto',
+      cursor: 'pointer',
     },
     icon: {
-      width: '24px',
-      height: '24px',
+      width: '14px',
+      height: '14px',
+      display: 'block',
       border: 'none',
       outline: 'none',
       padding: '0',
+      margin: '0',
       background: 'none',
-    },
-    tooltip: {
-      position: 'absolute',
-      top: '50%',
-      right: 'calc(100% + 10px)',
-      transform: 'translateY(-50%) translateX(4px)',
-      background: 'rgba(20, 20, 20, 0.92)',
-      border: '1px solid rgba(255, 255, 255, 0.25)',
-      color: '#fff',
-      fontSize: '12px',
-      lineHeight: '1',
-      padding: '7px 9px',
-      borderRadius: '6px',
-      whiteSpace: 'nowrap',
-      opacity: '0',
       pointerEvents: 'none',
-      transition: 'opacity 0.16s ease, transform 0.16s ease',
-    },
-    tooltipHover: {
-      opacity: '1',
-      transform: 'translateY(-50%) translateX(0)',
-    },
-    tooltipNormal: {
-      opacity: '0',
-      transform: 'translateY(-50%) translateX(4px)',
     },
   };
 
@@ -1309,7 +1322,11 @@
     sessionId: 0,
     suppressObserver: false,
     baseStyle: null,
+    toggleContainer: null,
     toggleButton: null,
+    toggleHotspot: null,
+    toggleRevealed: false,
+    toggleHovered: false,
     docObserver: null,
     updateFrameId: null,
     loadRecheckBound: false,
@@ -2779,6 +2796,7 @@
       state.baseStyle.textContent = buildBaseCss(state.target);
       clearMirrors();
       clearDomPatches();
+      updateToggleButton();
     }
     startObserving();
     runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
@@ -2799,24 +2817,73 @@
     }
   }
 
+  function getEffectivePageTone() {
+    if (state.enabled) return state.target === 'light' ? 'light' : 'dark';
+    return detectTargetMode() === 'dark' ? 'light' : 'dark';
+  }
+
+  function createMoonIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    setStyles(svg, STYLES.icon);
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute('d', ICON_MOON_PATH);
+    svg.appendChild(path);
+    return svg;
+  }
+
   function mountToggleButton() {
     if (state.toggleButton?.isConnected || !document.body) return;
     const container = createEl('div', STYLES.container, { id: TOGGLE_CONTAINER_ID });
-    const icon = createEl('img', STYLES.icon, { src: ICON_SUN_DATA_URI, alt: '' });
-    icon.setAttribute('aria-hidden', 'true');
-    const tooltip = createEl('span', STYLES.tooltip, { textContent: '还原配色' });
+    const icon = createMoonIcon();
     const button = createEl('button', STYLES.button, { id: TOGGLE_BUTTON_ID, type: 'button' });
-    button.setAttribute('aria-label', '还原配色');
+    const hotspot = createEl('div', STYLES.hotspot, {});
+    hotspot.setAttribute('aria-hidden', 'true');
     button.appendChild(icon);
-    button.appendChild(tooltip);
-    setHover(container, function (hovered) {
-      setStyles(button, hovered ? STYLES.buttonHover : STYLES.buttonNormal);
-      setStyles(tooltip, hovered ? STYLES.tooltipHover : STYLES.tooltipNormal);
+
+    hotspot.addEventListener('mouseenter', function () {
+      if (state.enabled) return;
+      state.toggleRevealed = true;
+      state.toggleHovered = true;
+      updateToggleButton();
     });
-    button.addEventListener('click', toggleMode);
+    hotspot.addEventListener('mouseleave', function (event) {
+      if (state.enabled) return;
+      const next = event?.relatedTarget;
+      if (next === button || button.contains?.(next)) return;
+      state.toggleRevealed = false;
+      state.toggleHovered = false;
+      updateToggleButton();
+    });
+
+    button.addEventListener('mouseenter', function () {
+      state.toggleHovered = true;
+      updateToggleButton();
+    });
+    button.addEventListener('mouseleave', function (event) {
+      if (!state.enabled && event?.relatedTarget === hotspot) return;
+      if (!state.enabled) state.toggleRevealed = false;
+      state.toggleHovered = false;
+      updateToggleButton();
+    });
+    button.addEventListener('click', function () {
+      state.toggleRevealed = false;
+      state.toggleHovered = false;
+      button.blur?.();
+      toggleMode();
+    });
+
     container.appendChild(button);
+    container.appendChild(hotspot);
     document.body.appendChild(container);
+    state.toggleContainer = container;
     state.toggleButton = button;
+    state.toggleHotspot = hotspot;
     updateToggleButton();
   }
 
@@ -2825,23 +2892,37 @@
       mountToggleButton();
       return;
     }
-    if (state.toggleButton) state.toggleButton.style.display = state.enabled ? 'flex' : 'none';
+    const visible = state.enabled || state.toggleRevealed;
+    if (state.toggleButton) {
+      state.toggleButton.style.opacity = visible ? '1' : '0';
+      state.toggleButton.style.visibility = visible ? 'visible' : 'hidden';
+      state.toggleButton.style.pointerEvents = visible ? 'auto' : 'none';
+      state.toggleButton.tabIndex = visible ? 0 : -1;
+      state.toggleButton.setAttribute('aria-label', state.enabled ? '还原配色' : '切换配色');
+      if (visible) {
+        const theme = BADGE_THEMES[getEffectivePageTone()];
+        setStyles(state.toggleButton, state.toggleHovered || !state.enabled ? theme.active : theme.normal);
+      }
+    }
+    if (state.toggleHotspot) {
+      state.toggleHotspot.style.pointerEvents = state.enabled ? 'none' : 'auto';
+    }
   }
 
   function toggleMode() {
     const next = !state.enabled;
     if (!writeState(localStorage, next)) return;
     state.enabled = next;
-    updateToggleButton();
     if (state.enabled) applyMode(false);
     else removeMode();
+    updateToggleButton();
   }
 
   if (window.__COLOR_MODE_SWITCH_TEST__) {
     window.__COLOR_MODE_SWITCH_TEST__.hooks = {
       STORAGE_KEY,
       LAST_TARGET_KEY,
-      ICON_SUN_DATA_URI,
+      ICON_MOON_PATH,
       readState,
       writeState,
       parseColorToRgba,

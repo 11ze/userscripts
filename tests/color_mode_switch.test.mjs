@@ -502,7 +502,7 @@ test('判向：暗 body/html/透明 body 下暗 main 判 light，亮底判 dark'
   assert.equal(lightPage.__COLOR_MODE_SWITCH_TEST__.hooks.detectTargetMode(), 'dark');
 });
 
-test('元数据与墨盘按钮基本契约', () => {
+test('元数据与右上角贴边角标基本契约', () => {
   const header = readUserScriptHeader();
   assert.match(header, /@run-at\s+document-start/);
   assert.ok(header.includes('@noframes'));
@@ -510,36 +510,110 @@ test('元数据与墨盘按钮基本契约', () => {
   assert.match(header, /@description\s+.*\d{4}-\d{2}-\d{2}/);
 
   const sandbox = loadScriptSandbox();
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
   const { container, button } = getToggleButton(sandbox);
   assert.ok(container);
+  assert.equal(container.style.top, '0');
+  assert.equal(container.style.right, '0');
+  assert.equal(container.style.pointerEvents, 'none');
+  assert.equal(container.style.filter, undefined);
   assert.equal(button.type, 'button');
+  assert.equal(button.style.width, '28px');
+  assert.equal(button.style.height, '28px');
+  assert.equal(button.style.borderRadius, '0 0 0 10px');
+  assert.equal(button.style.boxShadow, 'none');
+  assert.equal(button.style.backgroundImage, 'none');
+  assert.equal(button.style.opacity, '0');
+  assert.equal(button.style.visibility, 'hidden');
+  assert.equal(button.style.pointerEvents, 'none');
+  assert.equal(button.tabIndex, -1);
+  assert.equal(button.children.length, 1);
+  assert.equal(button.children[0].tagName, 'svg');
+  assert.equal(button.children[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(container.children.length, 2);
+
+  const hotspot = container.children[1];
+  assert.equal(hotspot.style.top, '0');
+  assert.equal(hotspot.style.right, '0');
+  assert.equal(hotspot.style.width, '10px');
+  assert.equal(hotspot.style.height, '10px');
+  assert.equal(hotspot.style.background, 'transparent');
+  assert.equal(hotspot.style.pointerEvents, 'auto');
+
+  hotspot.fire('mouseenter');
+  assert.equal(button.style.opacity, '1');
+  assert.equal(button.style.visibility, 'visible');
+  assert.equal(button.style.pointerEvents, 'auto');
+  assert.equal(button.tabIndex, 0);
+  assert.equal(button.getAttribute('aria-label'), '切换配色');
+  assert.equal(button.style.backgroundColor, '#18181b');
+  assert.equal(button.style.color, '#ffffff');
+
+  hotspot.fire('mouseleave', { relatedTarget: button });
+  assert.equal(button.style.opacity, '1');
+  assert.equal(button.style.visibility, 'visible');
+
+  button.fire('mouseleave', { relatedTarget: null });
+  assert.equal(button.style.opacity, '0');
+  assert.equal(button.style.visibility, 'hidden');
+  assert.equal(button.style.pointerEvents, 'none');
+
+  hotspot.fire('mouseenter');
+  button.fire('click');
+  assert.equal(button.style.opacity, '1');
+  assert.equal(button.style.visibility, 'visible');
+  assert.equal(button.style.pointerEvents, 'auto');
   assert.equal(button.getAttribute('aria-label'), '还原配色');
-  assert.equal(button.style.borderRadius, '50%');
-  assert.equal(button.style.backgroundColor, '#000');
-  assert.equal(button.style.border, '1px solid rgba(255, 255, 255, 0.22)');
-  const icon = button.children[0];
-  assert.equal(icon.tagName, 'img');
-  assert.equal(icon.alt, '');
-  assert.equal(icon.style.border, 'none');
-  const tooltip = button.children[1];
-  assert.equal(tooltip.textContent, '还原配色');
-  assert.equal(tooltip.style.opacity, '0');
-  container.fire('mouseenter');
-  assert.equal(button.style.transform, 'translateY(-2px)');
-  assert.equal(tooltip.style.opacity, '1');
-  container.fire('mouseleave');
-  assert.equal(button.style.transform, 'none');
-  assert.equal(tooltip.style.opacity, '0');
+  assert.equal(hotspot.style.pointerEvents, 'none');
+  assert.equal(button.style.backgroundColor, '#1e2026');
+  assert.equal(button.style.borderColor, '#323640');
+  assert.equal(button.style.color, '#d4d4d8');
+
+  button.fire('mouseenter');
+  assert.equal(button.style.backgroundColor, '#e4e4e7');
+  assert.equal(button.style.borderColor, '#e4e4e7');
+  assert.equal(button.style.color, '#18181b');
+
+  button.fire('mouseleave');
+  assert.equal(button.style.backgroundColor, '#1e2026');
+  assert.equal(button.style.borderColor, '#323640');
+  assert.equal(button.style.color, '#d4d4d8');
+
+  button.fire('click');
+  assert.equal(button.style.opacity, '0');
+  assert.equal(button.style.visibility, 'hidden');
+  assert.equal(button.style.pointerEvents, 'none');
+  assert.equal(button.tabIndex, -1);
+  assert.equal(hotspot.style.pointerEvents, 'auto');
+
+  const darkSandbox = loadScriptSandbox({
+    storage: createStorageStub({ '11ze_color_mode_switch_reverse_color_mode': 'true' }),
+    readyState: 'loading',
+  });
+  darkSandbox.document.body.__backgroundColor = 'rgb(18, 18, 18)';
+  darkSandbox.__domListeners.get('DOMContentLoaded')?.();
+  const darkBadge = getToggleButton(darkSandbox).button;
+  assert.equal(darkBadge.style.backgroundColor, '#f3f4f6');
+  assert.equal(darkBadge.style.borderColor, '#d8dce3');
+  assert.equal(darkBadge.style.color, '#27272a');
+  darkBadge.fire('mouseenter');
+  assert.equal(darkBadge.style.backgroundColor, '#18181b');
+  assert.equal(darkBadge.style.color, '#ffffff');
 });
 
-test('图标形状锁：@icon 与 ICON_SUN_DATA_URI 剥 fill 后逐字节一致', () => {
-  const { ICON_SUN_DATA_URI } = loadScriptHooks();
+test('图标形状锁：@icon 与角标 SVG 弯月路径逐字节一致', () => {
+  const sandbox = loadScriptSandbox();
+  const { ICON_MOON_PATH } = sandbox.__COLOR_MODE_SWITCH_TEST__.hooks;
   const iconUri = readUserScriptHeader().match(
     /@icon\s+(data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+)/,
   )[1];
-  const shapeOnly = (uri) =>
-    Buffer.from(uri.split(',')[1], 'base64').toString('utf8').replace(/fill="[^"]*"/, 'fill="X"');
-  assert.equal(shapeOnly(iconUri), shapeOnly(ICON_SUN_DATA_URI));
+  const decoded = Buffer.from(iconUri.split(',')[1], 'base64').toString('utf8');
+  assert.equal(
+    decoded,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="${ICON_MOON_PATH}"/></svg>`,
+  );
+  const { button } = getToggleButton(sandbox);
+  assert.equal(button.children[0].children[0].getAttribute('d'), ICON_MOON_PATH);
 });
 
 function createRuleStub({ selectorText, declarations = {}, type = 1, conditionText, name, cssRules }) {
@@ -692,6 +766,8 @@ test('buildBaseCss：原生 color-scheme、选区、焦点环与安全契约', (
     assert.match(css, new RegExp(`color-scheme:\\s*${target}\\s*!important`));
     assert.match(css, /::selection\s*\{/);
     assert.match(css, /\[id='11ze-reverse-color-mode-toggle-button'\]:focus-visible/);
+    assert.match(css, /outline-offset:\s*-2px/);
+    assert.doesNotMatch(css, /drop-shadow/);
     assert.doesNotMatch(css, /html\s*\{[^}]*filter:/, '不再使用整页反相滤镜');
     assert.doesNotMatch(css, /::-webkit-scrollbar/);
     assert.doesNotMatch(css, /[#.]11ze/);
@@ -699,9 +775,9 @@ test('buildBaseCss：原生 color-scheme、选区、焦点环与安全契约', (
   }
 });
 
-test('元数据：v0.3.0 不再声明 GM_xmlhttpRequest 与 @connect', () => {
+test('元数据：v0.3.1 不再声明 GM_xmlhttpRequest 与 @connect', () => {
   const header = readUserScriptHeader();
-  assert.match(header, /@version\s+0\.3\.0/);
+  assert.match(header, /@version\s+0\.3\.1/);
   assert.doesNotMatch(header, /@grant\s+GM_xmlhttpRequest/);
   assert.doesNotMatch(header, /@connect\b/);
   assert.doesNotMatch(sourceText, /\bGM_xmlhttpRequest\b/);
@@ -1425,7 +1501,9 @@ test('SPA 替换 body 后悬浮按钮自动保活，且源码不含死常量 MED
   sandbox.__observers[0].callback([{ type: 'childList', target: sandbox.document.documentElement, addedNodes: [newBody], removedNodes: [oldBody] }]);
   const { button } = getToggleButton(sandbox);
   assert.ok(button, '新 body 中应重新挂载悬浮按钮');
-  assert.equal(button.style.display, 'flex');
+  assert.equal(button.style.opacity, '1');
+  assert.equal(button.style.visibility, 'visible');
+  assert.equal(button.style.pointerEvents, 'auto');
 });
 
 test('CSS background-image 单色 SVG 图标反转：支持 data URI 与 .svg URL 缓存，跳过彩色与双色徽章', async () => {
