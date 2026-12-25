@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         拷贝漫画优化
 // @namespace    https://github.com/11ze
-// @version      0.0.2
-// @description  2026-12-25 书架页记录每部漫画上次点击时的最新一话，高亮未读/有更新项并支持跨分页一键全部标为已读
+// @version      0.0.3
+// @description  2026-12-25 书架页记录每部漫画上次点击时的最新一话，为未读/有更新项显示右下角夹页书签带标识并支持跨分页一键全部标为已读
 // @author       11ze
 // @license      MIT
 // @match        https://www.copy5000.com/web/person/*
@@ -24,9 +24,10 @@
   const CHAPTER_PATH_RE = /^\/comic\/([^/?#]+)\/chapter\/([^/?#]+)/;
 
   const ACTION_BAR_SELECTOR = '.shujialiulan > section.collectAction';
+  const LIST_SELECTOR = '.shujialiulan .man_';
   const CARD_SELECTOR = '.shujialiulan .man_ section';
-  const HIGHLIGHT_CLASS = 'copymanga-11ze-unread';
-  const BADGE_CLASS = 'copymanga-11ze-badge';
+  const LIST_CLASS = 'copymanga-11ze-list';
+  const UNREAD_CLASS = 'copymanga-11ze-unread';
   const MARK_ALL_CLASS = 'copymanga-11ze-mark-all';
   const TOAST_CLASS = 'copymanga-11ze-toast';
   const MARK_ALL_DEFAULT_TEXT = '全部标为已读';
@@ -36,33 +37,60 @@
   const DEFAULT_TIMEOUT_MS = 15000;
   const TOAST_DURATION_MS = 2500;
 
-  const BADGE_LABELS = {
-    never: '未读',
-    updated: '更新',
-  };
+  const UNREAD_CORNER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40">'
+    + '<defs>'
+    + '<clipPath id="rbClip"><rect x="0" y="0" width="40" height="40" rx="4"/></clipPath>'
+    + '<linearGradient id="rbFill" x1="0" y1="1" x2="1" y2="0">'
+    + '<stop offset="0%" stop-color="#be123c"/>'
+    + '<stop offset="50%" stop-color="#e11d48"/>'
+    + '<stop offset="100%" stop-color="#be123c"/>'
+    + '</linearGradient>'
+    + '</defs>'
+    + '<g clip-path="url(#rbClip)">'
+    + '<polygon points="40,10.5 40,25.5 25.5,40 10.5,40" fill="#be123c" opacity="0.16"/>'
+    + '<polygon points="40,8.5 40,23.5 23.5,40 8.5,40" fill="url(#rbFill)"/>'
+    + '<line x1="39.5" y1="9.6" x2="9.6" y2="39.5" stroke="#ffffff" stroke-opacity="0.28" stroke-width="0.7"/>'
+    + '<line x1="39.5" y1="22.4" x2="22.4" y2="39.5" stroke="#be123c" stroke-opacity="0.35" stroke-width="0.7"/>'
+    + '<line x1="39" y1="16" x2="16" y2="39" stroke="#ffe4e6" stroke-opacity="0.92" stroke-width="0.9" stroke-dasharray="2.4 2.2"/>'
+    + '<path d="M 33.4 30.8 L 36 33.4 L 33.4 36 L 30.8 33.4 Z" fill="#e11d48" fill-opacity="0.88"/>'
+    + '</g>'
+    + '</svg>';
+  const UNREAD_CORNER_BG = `url("data:image/svg+xml,${encodeURIComponent(UNREAD_CORNER_SVG)}")`;
 
   const STYLE_CSS = `
-    ${CARD_SELECTOR}.${HIGHLIGHT_CLASS} {
-      position: relative;
-      border-radius: 4px;
-      background-color: rgba(255, 77, 79, 0.12);
-      box-shadow: 0 0 0 2px #ff4d4f, 0 4px 12px rgba(255, 77, 79, 0.25);
+    .${LIST_CLASS} {
+      row-gap: 16px;
     }
-    ${CARD_SELECTOR} .${BADGE_CLASS} {
+    ${LIST_SELECTOR}.${LIST_CLASS} section {
+      padding-bottom: 0;
+    }
+    ${LIST_SELECTOR}.${LIST_CLASS} section :has(> a[href*="/chapter/"]) {
+      flex-wrap: wrap;
+    }
+    ${LIST_SELECTOR}.${LIST_CLASS} section a[href*="/chapter/"] {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 2px;
+      margin-left: 0;
+      padding-left: 0;
+      padding-right: 30px;
+      white-space: normal;
+      overflow-wrap: break-word;
+    }
+    ${CARD_SELECTOR}.${UNREAD_CLASS} {
+      position: relative;
+    }
+    ${CARD_SELECTOR}.${UNREAD_CLASS}::before {
+      content: '';
       position: absolute;
-      top: 4px;
-      right: 4px;
+      right: 0;
+      bottom: 6px;
       z-index: 2;
-      padding: 2px 6px;
-      border-radius: 3px;
-      background: #ff4d4f;
-      color: #fff;
-      font-size: 11px;
-      font-weight: 600;
-      line-height: 1.2;
+      width: 36px;
+      height: 36px;
+      background: ${UNREAD_CORNER_BG} no-repeat right bottom / contain;
       pointer-events: none;
-      float: none;
-      margin: 0;
     }
     .${MARK_ALL_CLASS} {
       margin-left: 16px;
@@ -250,42 +278,24 @@
     return null;
   }
 
-  function getCardState(records, pathWord, chapterId) {
-    if (!Object.hasOwn(records, pathWord)) return 'never';
-    return records[pathWord].chapterId === chapterId ? 'read' : 'updated';
+  function isCardUnread(records, pathWord, chapterId) {
+    return !Object.hasOwn(records, pathWord) || records[pathWord].chapterId !== chapterId;
   }
 
-  function clearCardHighlight(card) {
-    if (card.classList.contains(HIGHLIGHT_CLASS)) {
-      card.classList.remove(HIGHLIGHT_CLASS);
+  function clearCardUnread(card) {
+    if (card.classList.contains(UNREAD_CLASS)) {
+      card.classList.remove(UNREAD_CLASS);
     }
-    const badge = card.querySelector(`.${BADGE_CLASS}`);
-    if (badge) badge.remove();
   }
 
   function syncCard(card, records) {
     const info = parseCardInfo(card);
-    if (!info) {
-      clearCardHighlight(card);
+    if (!info || !isCardUnread(records, info.pathWord, info.chapterId)) {
+      clearCardUnread(card);
       return;
     }
-    const state = getCardState(records, info.pathWord, info.chapterId);
-    if (state === 'read') {
-      clearCardHighlight(card);
-      return;
-    }
-    if (!card.classList.contains(HIGHLIGHT_CLASS)) {
-      card.classList.add(HIGHLIGHT_CLASS);
-    }
-    const label = BADGE_LABELS[state];
-    let badge = card.querySelector(`.${BADGE_CLASS}`);
-    if (!badge) {
-      badge = document.createElement('span');
-      badge.className = BADGE_CLASS;
-      badge.textContent = label;
-      card.appendChild(badge);
-    } else if (badge.textContent !== label) {
-      badge.textContent = label;
+    if (!card.classList.contains(UNREAD_CLASS)) {
+      card.classList.add(UNREAD_CLASS);
     }
   }
 
@@ -455,14 +465,14 @@
 
   function cleanupPage() {
     clearToast();
+    for (const list of document.querySelectorAll(`.${LIST_CLASS}`)) {
+      list.classList.remove(LIST_CLASS);
+    }
     for (const btn of document.querySelectorAll(`.${MARK_ALL_CLASS}`)) {
       btn.remove();
     }
-    for (const card of document.querySelectorAll(`${CARD_SELECTOR}.${HIGHLIGHT_CLASS}`)) {
-      clearCardHighlight(card);
-    }
-    for (const badge of document.querySelectorAll(`${CARD_SELECTOR} .${BADGE_CLASS}`)) {
-      badge.remove();
+    for (const card of document.querySelectorAll(`${CARD_SELECTOR}.${UNREAD_CLASS}`)) {
+      clearCardUnread(card);
     }
   }
 
@@ -473,6 +483,11 @@
         return;
       }
       ensureMarkAllButton();
+      for (const list of document.querySelectorAll(LIST_SELECTOR)) {
+        if (!list.classList.contains(LIST_CLASS)) {
+          list.classList.add(LIST_CLASS);
+        }
+      }
       const records = chapterStore.load();
       for (const card of document.querySelectorAll(CARD_SELECTOR)) {
         syncCard(card, records);
@@ -545,7 +560,7 @@
       isShujiaPage,
       parseChapterHref,
       parseCardInfo,
-      getCardState,
+      isCardUnread,
       filterRecords,
       mergeRecords,
       loadRecords: () => chapterStore.load(),

@@ -443,16 +443,16 @@ test('parseCardInfo：从卡片章节链接解析，忽略无章节链接的卡�
   assert.equal(hooks.parseCardInfo(noChapter), null);
 });
 
-test('getCardState：区分 never / read / updated，且不受原型属性名影响', () => {
+test('isCardUnread：区分未读/已读/更新，且不受原型属性名影响', () => {
   const { hooks } = loadScript();
   const records = {
     naruto: { chapterId: 'ch-10', at: 100 },
   };
-  assert.equal(hooks.getCardState(records, 'one-piece', 'ch-1'), 'never');
-  assert.equal(hooks.getCardState(records, 'naruto', 'ch-10'), 'read');
-  assert.equal(hooks.getCardState(records, 'naruto', 'ch-11'), 'updated');
-  assert.equal(hooks.getCardState(records, 'constructor', 'ch-1'), 'never');
-  assert.equal(hooks.getCardState(records, 'toString', 'ch-1'), 'never');
+  assert.equal(hooks.isCardUnread(records, 'one-piece', 'ch-1'), true);
+  assert.equal(hooks.isCardUnread(records, 'naruto', 'ch-10'), false);
+  assert.equal(hooks.isCardUnread(records, 'naruto', 'ch-11'), true);
+  assert.equal(hooks.isCardUnread(records, 'constructor', 'ch-1'), true);
+  assert.equal(hooks.isCardUnread(records, 'toString', 'ch-1'), true);
 });
 
 test('filterRecords：保留合法条目，非纯对象返回 null', () => {
@@ -576,7 +576,7 @@ test('markComicRead 与 markManyRead：写入前重读且不覆盖更新的时�
   assert.equal(afterMany.third.chapterId, 'c3');
 });
 
-test('syncPage：高亮 never/updated 并显示对应角标，已读和无章节卡片不高亮且幂等', () => {
+test('syncPage：仅标记 never/updated 未读类且不创建角标，已读和无章节卡片不标记且幂等', () => {
   const cardNever = makeCard('never-comic', 'c1');
   const cardRead = makeCard('read-comic', 'c2');
   const cardUpdated = makeCard('updated-comic', 'c3-new');
@@ -595,25 +595,23 @@ test('syncPage：高亮 never/updated 并显示对应角标，已读和无章节
 
   env.hooks.syncPage();
   assert.equal(cardNever.classList.contains('copymanga-11ze-unread'), true);
-  assert.equal(cardNever.querySelector('.copymanga-11ze-badge')?.textContent, '未读');
+  assert.equal(cardNever.querySelector('.copymanga-11ze-badge'), null);
 
   assert.equal(cardRead.classList.contains('copymanga-11ze-unread'), false);
   assert.equal(cardRead.querySelector('.copymanga-11ze-badge'), null);
 
   assert.equal(cardUpdated.classList.contains('copymanga-11ze-unread'), true);
-  assert.equal(cardUpdated.querySelector('.copymanga-11ze-badge')?.textContent, '更新');
+  assert.equal(cardUpdated.querySelector('.copymanga-11ze-badge'), null);
 
   assert.equal(cardNoCh.classList.contains('copymanga-11ze-unread'), false);
   assert.equal(cardNoCh.querySelector('.copymanga-11ze-badge'), null);
 
   assert.equal(Boolean(actionBar.querySelector('.copymanga-11ze-mark-all')), true);
 
-  const badgeRef = cardNever.querySelector('.copymanga-11ze-badge');
   const btnRef = actionBar.querySelector('.copymanga-11ze-mark-all');
   env.hooks.syncPage();
-  assert.equal(cardNever.querySelector('.copymanga-11ze-badge'), badgeRef);
   assert.equal(actionBar.querySelector('.copymanga-11ze-mark-all'), btnRef);
-  assert.equal(cardNever.querySelectorAll('.copymanga-11ze-badge').length, 1);
+  assert.equal(cardNever.querySelectorAll('.copymanga-11ze-badge').length, 0);
   assert.equal(actionBar.querySelectorAll('.copymanga-11ze-mark-all').length, 1);
 });
 
@@ -623,11 +621,13 @@ test('syncPage：切到 /web/person/liulan 时移除按钮与高亮，翻页后�
   const env = loadScript({ doc });
 
   env.hooks.syncPage();
+  assert.equal(listWrap.classList.contains('copymanga-11ze-list'), true);
   assert.equal(card1.classList.contains('copymanga-11ze-unread'), true);
   assert.equal(Boolean(actionBar.querySelector('.copymanga-11ze-mark-all')), true);
 
   env.location.pathname = '/web/person/liulan';
   env.hooks.syncPage();
+  assert.equal(listWrap.classList.contains('copymanga-11ze-list'), false);
   assert.equal(card1.classList.contains('copymanga-11ze-unread'), false);
   assert.equal(card1.querySelector('.copymanga-11ze-badge'), null);
   assert.equal(actionBar.querySelector('.copymanga-11ze-mark-all'), null);
@@ -637,6 +637,7 @@ test('syncPage：切到 /web/person/liulan 时移除按钮与高亮，翻页后�
   listWrap.removeChild(card1);
   listWrap.appendChild(card2);
   env.hooks.syncPage();
+  assert.equal(listWrap.classList.contains('copymanga-11ze-list'), true);
   assert.equal(card2.classList.contains('copymanga-11ze-unread'), true);
   assert.equal(Boolean(actionBar.querySelector('.copymanga-11ze-mark-all')), true);
 });
@@ -1076,7 +1077,7 @@ test('MutationObserver：原地更新章节链接 href 后自动重新高亮为�
   chLink.setAttribute('href', '/comic/comic-r/chapter/ch-new');
   rec.cb();
   assert.equal(card.classList.contains('copymanga-11ze-unread'), true);
-  assert.equal(card.querySelector('.copymanga-11ze-badge')?.textContent, '更新');
+  assert.equal(card.querySelector('.copymanga-11ze-badge'), null);
 });
 
 test('visibilitychange：标签页恢复可见时重读存储并刷新高亮，隐藏时不刷新', () => {
@@ -1132,7 +1133,7 @@ test('MutationObserver：书架页已有按钮与未读卡片时不会陷入微�
     assert.ok(env.getMicrotaskTicks() <= 10, `微任务次数异常：${env.getMicrotaskTicks()}`);
     assert.equal(actionBar.querySelector('.copymanga-11ze-mark-all')?.textContent, '全部标为已读');
     assert.equal(card.classList.contains('copymanga-11ze-unread'), true);
-    assert.equal(card.querySelector('.copymanga-11ze-badge')?.textContent, '未读');
+    assert.equal(card.querySelector('.copymanga-11ze-badge'), null);
   } finally {
     env.cleanupObserver();
   }
@@ -1185,10 +1186,35 @@ test('MutationObserver：点击全部标为已读进度更新与恢复期间不�
   }
 });
 
-test('STYLE_CSS：卡片仅保留定位锚点不含高亮样式，保留角标样式', () => {
+test('STYLE_CSS：右下角夹页书签带标识，章节链接换行避让，无角标与卡片底色/阴影', () => {
   const { styles } = loadScript();
   assert.equal(styles.length, 1);
   const css = styles[0];
+
+  const listRuleMatch = css.match(/\.copymanga-11ze-list\s*\{([^}]*)\}/);
+  assert.ok(listRuleMatch, '应存在书架行距规则');
+  assert.match(listRuleMatch[1], /row-gap:\s*16px/);
+
+  const cardBaseMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s*\{([^}]*)\}/);
+  assert.ok(cardBaseMatch, '应存在卡片底部留白规则');
+  assert.match(cardBaseMatch[1], /padding-bottom:\s*0\b/);
+
+  const chapterRowMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s+:has\(>\s*a\[href\*="\/chapter\/"\]\)\s*\{([^}]*)\}/);
+  assert.ok(chapterRowMatch, '应存在章节容器换行规则');
+  assert.match(chapterRowMatch[1], /flex-wrap:\s*wrap/);
+
+  const chapterLinkMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s+a\[href\*="\/chapter\/"\]\s*\{([^}]*)\}/);
+  assert.ok(chapterLinkMatch, '应存在章节链接换行与避字规则');
+  const chapterBody = chapterLinkMatch[1];
+  assert.match(chapterBody, /display:\s*block/);
+  assert.match(chapterBody, /width:\s*100%/);
+  assert.match(chapterBody, /box-sizing:\s*border-box/);
+  assert.match(chapterBody, /margin-top:\s*2px/);
+  assert.match(chapterBody, /margin-left:\s*0/);
+  assert.match(chapterBody, /padding-left:\s*0/);
+  assert.match(chapterBody, /padding-right:\s*30px/);
+  assert.match(chapterBody, /white-space:\s*normal/);
+  assert.match(chapterBody, /overflow-wrap:\s*break-word/);
 
   const cardRuleMatch = css.match(/\.shujialiulan\s+\.man_\s+section\.copymanga-11ze-unread\s*\{([^}]*)\}/);
   assert.ok(cardRuleMatch, '应存在卡片定位规则');
@@ -1199,7 +1225,42 @@ test('STYLE_CSS：卡片仅保留定位锚点不含高亮样式，保留角标�
   assert.doesNotMatch(cardBody, /box-shadow\s*:/);
   assert.doesNotMatch(cardBody, /border-radius\s*:/);
 
-  const badgeRuleMatch = css.match(/\.shujialiulan\s+\.man_\s+section\s+\.copymanga-11ze-badge\s*\{([^}]*)\}/);
-  assert.ok(badgeRuleMatch, '应存在角标规则');
-  assert.match(badgeRuleMatch[1], /position:\s*absolute/);
+  const cornerMatch = css.match(/\.shujialiulan\s+\.man_\s+section\.copymanga-11ze-unread::before\s*\{([^}]*)\}/);
+  assert.ok(cornerMatch, '应存在右下角夹页书签带伪元素规则');
+  const cornerBody = cornerMatch[1];
+  assert.match(cornerBody, /content:\s*''/);
+  assert.match(cornerBody, /position:\s*absolute/);
+  assert.match(cornerBody, /right:\s*0/);
+  assert.match(cornerBody, /bottom:\s*6px/);
+  assert.match(cornerBody, /z-index:\s*2/);
+  assert.match(cornerBody, /width:\s*36px/);
+  assert.match(cornerBody, /height:\s*36px/);
+  assert.match(cornerBody, /pointer-events:\s*none/);
+  assert.doesNotMatch(cornerBody, /border-right\s*:/);
+  assert.doesNotMatch(cornerBody, /border-bottom\s*:/);
+  assert.doesNotMatch(cornerBody, /border-bottom-right-radius\s*:/);
+  assert.doesNotMatch(cornerBody, /\btop\s*:/);
+  assert.doesNotMatch(cornerBody, /\bleft\s*:/);
+  assert.doesNotMatch(cornerBody, /box-shadow\s*:/);
+
+  const bgMatch = cornerBody.match(/background:\s*url\("data:image\/svg\+xml,([^"]+)"\)\s+no-repeat\s+right\s+bottom\s*\/\s*contain/);
+  assert.ok(bgMatch, '应使用内联 SVG data URI 背景图');
+  assert.equal(bgMatch[1].includes('#'), false, 'SVG data URI 中不应包含裸 #');
+  const svg = decodeURIComponent(bgMatch[1]);
+  assert.ok(svg.startsWith('<svg ') && svg.endsWith('</svg>'), '解码后应为完整 SVG');
+  assert.match(svg, /viewBox="0 0 40 40"/);
+  assert.match(svg, /#e11d48/);
+  assert.match(svg, /#be123c/);
+  assert.match(svg, /<linearGradient\b/);
+  assert.match(svg, /<clipPath\b/);
+  assert.match(svg, /<polygon\b/);
+  assert.match(svg, /<line\b/);
+  assert.match(svg, /stroke-dasharray/);
+  assert.match(svg, /<path\b/);
+
+  assert.doesNotMatch(css, /copymanga-11ze-badge/);
+  assert.doesNotMatch(css, /a\s+img\s*\{/);
+  assert.doesNotMatch(css, /data-state/);
+  assert.doesNotMatch(css, /#fff1f2/);
+  assert.doesNotMatch(css, /copymanga-11ze-read/);
 });
