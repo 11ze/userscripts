@@ -775,9 +775,9 @@ test('buildBaseCss：原生 color-scheme、选区、焦点环与安全契约', (
   }
 });
 
-test('元数据：v0.3.1 不再声明 GM_xmlhttpRequest 与 @connect', () => {
+test('元数据：v0.3.2 不再声明 GM_xmlhttpRequest 与 @connect', () => {
   const header = readUserScriptHeader();
-  assert.match(header, /@version\s+0\.3\.1/);
+  assert.match(header, /@version\s+0\.3\.2/);
   assert.doesNotMatch(header, /@grant\s+GM_xmlhttpRequest/);
   assert.doesNotMatch(header, /@connect\b/);
   assert.doesNotMatch(sourceText, /\bGM_xmlhttpRequest\b/);
@@ -2108,4 +2108,255 @@ test('回归 E：SVG 边界、ShadowRoot style 归属、容器包裹 style、背
   const mirrorCss = sandbox.document.querySelectorAll('style[data-11ze-mirror]').map((s) => s.textContent).join('\n');
   assert.match(mirrorCss, /\.wrapped\s*\{/, '容器包裹插入的 <style> 应触发样式表镜像');
   assert.ok(docObs.observedCalls.some((c) => c.target === nestedStyle), '容器包裹插入的 <style> 应订阅 characterData');
+});
+
+test('SheetRewriter：CSS Color 4 半变量颜色函数解析（Tailwind v3 rgb/hsl/oklch 与逗号四参）', () => {
+  const { rewriteStyleSheetRules } = loadScriptHooks();
+
+  const darkCss = rewriteStyleSheetRules([
+    createRuleStub({
+      selectorText: '.text-gray-600',
+      declarations: {
+        '--tw-text-opacity': '1',
+        color: 'rgb(75 85 99 / var(--tw-text-opacity, 1))',
+      },
+    }),
+    createRuleStub({
+      selectorText: '.text-gray-800',
+      declarations: {
+        color: 'rgb(31 41 55 / var(--tw-text-opacity, 1))',
+      },
+    }),
+    createRuleStub({
+      selectorText: '.bg-white',
+      declarations: {
+        'background-color': 'rgb(255 255 255 / var(--tw-bg-opacity, 1))',
+      },
+    }),
+    createRuleStub({
+      selectorText: '.hsl-alpha',
+      declarations: {
+        color: 'hsl(215 14% 34% / var(--op, 0.8))',
+      },
+    }),
+    createRuleStub({
+      selectorText: '.oklch-alpha',
+      declarations: {
+        color: 'oklch(0.45 0.03 250 / var(--op))',
+      },
+    }),
+    createRuleStub({
+      selectorText: '.legacy-rgba',
+      declarations: {
+        color: 'rgba(75, 85, 99, var(--alpha))',
+      },
+    }),
+  ], 'dark');
+
+  assert.doesNotMatch(darkCss, /--11ze-fg--tw-text-opacity/, '不应把 alpha 变量包装为 --11ze-fg--tw-text-opacity');
+
+  const gray600 = darkCss.match(/\.text-gray-600\s*\{[^}]*color:\s*rgb\((\d+)\s+(\d+)\s+(\d+)\s*\/\s*var\(--tw-text-opacity,\s*1\)\)/);
+  assert.ok(gray600, `text-gray-600 应改写静态 RGB 并保留 var alpha：${darkCss}`);
+  const gray600Rgb = [Number(gray600[1]), Number(gray600[2]), Number(gray600[3])];
+  assert.ok(relativeLuminance(gray600Rgb) > 0.45, `text-gray-600 转暗后应为高可读浅灰：${gray600Rgb}`);
+
+  const gray800 = darkCss.match(/\.text-gray-800\s*\{[^}]*color:\s*rgb\((\d+)\s+(\d+)\s+(\d+)\s*\/\s*var\(--tw-text-opacity,\s*1\)\)/);
+  assert.ok(gray800, `text-gray-800 应改写静态 RGB 并保留 var alpha：${darkCss}`);
+  const gray800Rgb = [Number(gray800[1]), Number(gray800[2]), Number(gray800[3])];
+  assert.ok(relativeLuminance(gray800Rgb) > 0.72, `text-gray-800 转暗后应为明亮标题色：${gray800Rgb}`);
+
+  const bgWhite = darkCss.match(/\.bg-white\s*\{[^}]*background-color:\s*rgb\((\d+)\s+(\d+)\s+(\d+)\s*\/\s*var\(--tw-bg-opacity,\s*1\)\)/);
+  assert.ok(bgWhite, `bg-white 应改写静态 RGB 并保留 var alpha：${darkCss}`);
+  const bgWhiteRgb = [Number(bgWhite[1]), Number(bgWhite[2]), Number(bgWhite[3])];
+  assert.ok(relativeLuminance(bgWhiteRgb) < 0.05, `bg-white 转暗后应为深炭底色：${bgWhiteRgb}`);
+
+  assert.match(darkCss, /\.hsl-alpha\s*\{[^}]*color:\s*rgb\(\d+\s+\d+\s+\d+\s*\/\s*var\(--op,\s*0\.8\)\)/);
+  assert.match(darkCss, /\.oklch-alpha\s*\{[^}]*color:\s*rgb\(\d+\s+\d+\s+\d+\s*\/\s*var\(--op\)\)/);
+  assert.match(darkCss, /\.legacy-rgba\s*\{[^}]*color:\s*rgb\(\d+\s+\d+\s+\d+\s*\/\s*var\(--alpha\)\)/);
+
+  const lightCss = rewriteStyleSheetRules([
+    createRuleStub({
+      selectorText: '.text-gray-200',
+      declarations: {
+        color: 'rgb(229 231 235 / var(--tw-text-opacity, 1))',
+      },
+    }),
+  ], 'light');
+
+  const gray200 = lightCss.match(/\.text-gray-200\s*\{[^}]*color:\s*rgb\((\d+)\s+(\d+)\s+(\d+)\s*\/\s*var\(--tw-text-opacity,\s*1\)\)/);
+  assert.ok(gray200, `text-gray-200 暗转亮应改写静态 RGB 并保留 var alpha：${lightCss}`);
+  const gray200Rgb = [Number(gray200[1]), Number(gray200[2]), Number(gray200[3])];
+  assert.ok(relativeLuminance(gray200Rgb) < 0.15, `text-gray-200 暗转亮后应为深色文字：${gray200Rgb}`);
+});
+
+function splitShadowLayers(value) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === '(') depth++;
+    else if (value[i] === ')') depth = Math.max(0, depth - 1);
+    else if (value[i] === ',' && depth === 0) {
+      parts.push(value.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(value.slice(start).trim());
+  return parts;
+}
+
+test('SheetRewriter：box-shadow 零模糊语义分层与保留背景上的边框保护', () => {
+  const { rewriteStyleSheetRules } = loadScriptHooks();
+
+  const darkCss = rewriteStyleSheetRules([
+    createRuleStub({
+      selectorText: 'time.iconic',
+      declarations: {
+        'background-color': '#ffffff',
+        'box-shadow': '0 1px 0 #bdbdbd, 0 2px 0 #ffffff, 0 3px 0 #bdbdbd, 0 4px 0 #ffffff, 0 5px 0 #bdbdbd, 0 0 0 1px #bdbdbd',
+      },
+    }),
+    createRuleStub({
+      selectorText: '.mixed-shadow',
+      declarations: {
+        'box-shadow': '0 6px 14px -6px rgba(255, 255, 255, 0.2), 0 0 0 1px rgba(0, 0, 0, 0.12)',
+      },
+    }),
+    createRuleStub({
+      selectorText: 'time.iconic strong',
+      declarations: {
+        'background-color': '#2c3e50',
+        color: '#ffffff',
+        'border-bottom': '1px dotted #709ecc',
+        'box-shadow': '0 2px 0 #2c3e50',
+      },
+    }),
+  ], 'dark');
+
+  const iconicShadowMatch = darkCss.match(/time\.iconic\s*\{[^}]*box-shadow:\s*([^;]+);/);
+  assert.ok(iconicShadowMatch, `应输出 time.iconic 的 box-shadow：${darkCss}`);
+  const layers = splitShadowLayers(iconicShadowMatch[1]);
+  assert.equal(layers.length, 6, `应保留 6 层阴影，实际：${iconicShadowMatch[1]}`);
+  assert.doesNotMatch(iconicShadowMatch[1], /rgba\(0,\s*0,\s*0,\s*0\.45\)/, '零模糊边框/纸页层不得坍缩为 rgba(0, 0, 0, 0.45)');
+  const layerColors = layers.map((l) => {
+    const m = l.match(/(rgba?\([^)]+\))/);
+    assert.ok(m, `层应包含 rgb/rgba 色值：${l}`);
+    return parseRgbOutput(m[1]).slice(0, 3);
+  });
+  const borderLum = relativeLuminance(layerColors[0]);
+  const paperLum = relativeLuminance(layerColors[1]);
+  assert.ok(borderLum > paperLum * 2, `边框层亮度(${borderLum})应显著高于纸页层(${paperLum})：${iconicShadowMatch[1]}`);
+  assert.ok(paperLum < 0.05, `纸页层应映射为深炭色：${layerColors[1]}`);
+
+  const mixedMatch = darkCss.match(/\.mixed-shadow\s*\{[^}]*box-shadow:\s*([^;]+);/);
+  assert.ok(mixedMatch, `应输出 .mixed-shadow 的 box-shadow：${darkCss}`);
+  assert.match(mixedMatch[1], /0 6px 14px -6px rgba\(0,\s*0,\s*0,/, '模糊层应走 shadow 压暗');
+  assert.match(mixedMatch[1], /0 0 0 1px rgba\(255,\s*255,\s*255,\s*0\.12\)/, '零模糊细线层应走 bd 翻转');
+
+  const strongBlock = darkCss.match(/time\.iconic strong\s*\{([^}]+)\}/);
+  assert.ok(strongBlock, `应输出 time.iconic strong 规则：${darkCss}`);
+  assert.match(strongBlock[1], /border-bottom:\s*1px dotted (?:rgb\(112,\s*158,\s*204\)|#709ecc)/, '保留深底上清晰彩色虚线边框不得压暗');
+  assert.match(strongBlock[1], /box-shadow:\s*0 2px 0 (?:rgb\(44,\s*62,\s*80\)|#2c3e50)/, '保留深底上同色零模糊底边不得压暗');
+
+  const lightCss = rewriteStyleSheetRules([
+    createRuleStub({
+      selectorText: 'time.dark-iconic',
+      declarations: {
+        'box-shadow': '0 1px 0 #444444, 0 2px 0 #121212, 0 0 0 1px #444444',
+      },
+    }),
+  ], 'light');
+  const lightShadowMatch = lightCss.match(/time\.dark-iconic\s*\{[^}]*box-shadow:\s*([^;]+);/);
+  assert.ok(lightShadowMatch, `应输出 light 模式 box-shadow：${lightCss}`);
+  const lightLayers = splitShadowLayers(lightShadowMatch[1]);
+  assert.equal(lightLayers.length, 3);
+  const lightBorderRgb = parseRgbOutput(lightLayers[0].match(/(rgba?\([^)]+\))/)[1]).slice(0, 3);
+  const lightPaperRgb = parseRgbOutput(lightLayers[1].match(/(rgba?\([^)]+\))/)[1]).slice(0, 3);
+  assert.ok(relativeLuminance(lightBorderRgb) > 0.4, `亮模式零模糊边框层应映射浅灰：${lightBorderRgb}`);
+  assert.ok(relativeLuminance(lightPaperRgb) > 0.9, `亮模式零模糊纸页层应映射纸白：${lightPaperRgb}`);
+  assert.ok(relativeLuminance(lightPaperRgb) > relativeLuminance(lightBorderRgb), '亮模式纸页层与边框层应保持区分');
+});
+
+test('DOM 边框兜底（亮转暗）：深蓝底上清晰彩色虚线边框不得被压暗覆盖', () => {
+  const strong = createElementStub('strong');
+  strong.__backgroundColor = 'rgb(44, 62, 80)';
+  strong.__color = 'rgb(255, 255, 255)';
+  strong.__borderBottomStyle = 'dotted';
+  strong.__borderBottomWidth = '1px';
+  strong.__borderBottomColor = 'rgb(112, 158, 204)';
+
+  const sandbox = loadScriptSandbox({ media: [strong] });
+  sandbox.document.body.__backgroundColor = 'rgb(230, 230, 230)';
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(strong.style.getPropertyValue('border-bottom-color'), '', '清晰彩色虚线边框不得被压暗覆盖');
+  assert.equal(strong.getAttribute('data-11ze-fallback-bd'), null);
+});
+
+test('APCA-W3 数学基准与暗色标题/描述亮度层次', () => {
+  const { apcaContrast, ensureApcaContrast, transformColor } = loadScriptHooks();
+
+  const blkOnWht = apcaContrast([0, 0, 0], [255, 255, 255]);
+  const whtOnBlk = apcaContrast([255, 255, 255], [0, 0, 0]);
+  const gray600OnDark = apcaContrast([75, 85, 99], [16, 16, 16]);
+  assert.ok(blkOnWht >= 105 && blkOnWht <= 107, `黑字白底 Lc 应在 [105, 107]，实际 ${blkOnWht}`);
+  assert.ok(whtOnBlk >= -109 && whtOnBlk <= -107, `白字黑底 Lc 应在 [-109, -107]，实际 ${whtOnBlk}`);
+  assert.ok(Math.abs(gray600OnDark) < 25, `#4b5563 在 #101010 上 |Lc| 应 < 25，实际 ${gray600OnDark}`);
+
+  const boosted = ensureApcaContrast([75, 85, 99], [16, 16, 16], 65);
+  assert.ok(Math.abs(apcaContrast(boosted, [16, 16, 16])) >= 65, `ensureApcaContrast 应推升至 |Lc| >= 65，实际 ${apcaContrast(boosted, [16, 16, 16])}`);
+
+  const title = transformColor(hexToRgb('#1f2937'), 1, 'fg', 'dark').slice(0, 3);
+  const desc = transformColor(hexToRgb('#4b5563'), 1, 'fg', 'dark').slice(0, 3);
+  assert.ok(Math.abs(apcaContrast(title, [16, 16, 16])) >= 92, `#1f2937 转暗后对 #101010 |Lc| 应 >= 92，实际 ${apcaContrast(title, [16, 16, 16])}`);
+  assert.ok(Math.abs(apcaContrast(desc, [16, 16, 16])) >= 78, `#4b5563 转暗后对 #101010 |Lc| 应 >= 78，实际 ${apcaContrast(desc, [16, 16, 16])}`);
+  assert.ok(relativeLuminance(title) > relativeLuminance(desc), `标题亮度(${relativeLuminance(title)})应严格高于描述(${relativeLuminance(desc)})`);
+});
+
+test('DOM 前景兜底：按真实有效背景执行 APCA 闭环（覆盖漏网中灰字并保护强调钮子字）', () => {
+  const { apcaContrast } = loadScriptHooks();
+
+  // 亮转暗：透明元素上中灰字（text-gray-600/700）在变暗 body 上必须被兜底推升
+  const descP = createElementStub('p');
+  descP.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  descP.__color = 'rgb(75, 85, 99)';
+  const subDiv = createElementStub('div');
+  subDiv.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  subDiv.__color = 'rgb(55, 65, 81)';
+
+  const darkSandbox = loadScriptSandbox({ media: [descP, subDiv] });
+  darkSandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  darkSandbox.__menuCommands['切换']();
+
+  for (const [label, el] of [['text-gray-600', descP], ['text-gray-700', subDiv]]) {
+    assert.equal(el.getAttribute('data-11ze-fallback-fg'), '', `${label} 应触发 APCA 前景兜底`);
+    const nextRgb = parseRgbOutput(el.style.getPropertyValue('color')).slice(0, 3);
+    const lc = Math.abs(apcaContrast(nextRgb, [16, 16, 16]));
+    assert.ok(lc >= 65, `${label} 兜底后对 #101010 |Lc| 应 >= 65，实际 ${lc}`);
+  }
+
+  // 暗转亮：透明 p 上浅灰字在变纸白 body 上被压暗
+  const lightP = createElementStub('p');
+  lightP.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  lightP.__color = 'rgb(160, 170, 180)';
+
+  // 暗转亮：保留强调色按钮内的透明白字 span 不得被误压暗
+  const accentBtn = createElementStub('div');
+  accentBtn.__backgroundColor = 'rgb(35, 134, 54)';
+  accentBtn.__color = 'rgb(255, 255, 255)';
+  const innerSpan = createElementStub('span');
+  innerSpan.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  innerSpan.__color = 'rgb(255, 255, 255)';
+  accentBtn.appendChild(innerSpan);
+
+  const lightSandbox = loadScriptSandbox({ media: [lightP, accentBtn] });
+  lightSandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  lightSandbox.__menuCommands['切换']();
+
+  assert.equal(lightP.getAttribute('data-11ze-fallback-fg'), '', '暗转亮漏网浅灰字应触发兜底');
+  const nextLightRgb = parseRgbOutput(lightP.style.getPropertyValue('color')).slice(0, 3);
+  assert.ok(apcaContrast(nextLightRgb, [255, 255, 255]) >= 65, `暗转亮兜底后 Lc 应 >= 65，实际 ${apcaContrast(nextLightRgb, [255, 255, 255])}`);
+
+  assert.equal(innerSpan.getAttribute('data-11ze-fallback-fg'), null, '保留强调色按钮内的透明白字不应被误改色');
+  assert.equal(innerSpan.style.getPropertyValue('color'), '', '保留强调色按钮内的透明白字应保持原状');
 });

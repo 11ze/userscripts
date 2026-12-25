@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         亮暗色切换
 // @namespace    https://github.com/11ze
-// @version      0.3.1
-// @description  2026-12-25 重写为双向动态 OKLCH 样式改色引擎（暗转亮优先，兼顾亮转暗）：CSSOM 样式表镜像 + CSS 变量三角色分身 + 规则内对比度配对 + 原生 fetch 跨域 CSS 拉取 + 计算样式兜底 + 双向单色图标，原生字体光栅化零整页反相滤镜；右上角扁平贴边角标与热区呼出
+// @version      0.3.2
+// @description  2026-12-25 升级双向动态 OKLCH 改色引擎：引入 APCA-W3 感知对比度闭环与有效背景合成、CSS Color 4 半变量颜色函数解析（Tailwind v3 等）、零模糊 box-shadow 语义分层与保留背景边框保护；保留 CSSOM 镜像、CSS 变量三角色分身、双向单色图标与右上角贴边角标
 // @author       11ze
 // @match        *://*/*
 // @run-at       document-start
@@ -68,7 +68,6 @@
       selectionBg: '#b6d4fe',
       selectionFg: '#0b1a2b',
       wrongBgL: 0.45,
-      wrongFgL: 0.58,
       monoInvertL: 0.55,
       wrongScrollThumbL: 0.58,
       wrongScrollTrackL: 0.45,
@@ -79,7 +78,6 @@
       selectionBg: '#2f5580',
       selectionFg: '#f4f6f8',
       wrongBgL: 0.72,
-      wrongFgL: 0.35,
       monoInvertL: 0.45,
       wrongScrollThumbL: 0.38,
       wrongScrollTrackL: 0.72,
@@ -193,9 +191,11 @@
   }
 
   const SRGB_TO_LINEAR_LUT = new Float64Array(256);
+  const APCA_LUT = new Float64Array(256);
   for (let i = 0; i < 256; i++) {
     const v = i / 255;
     SRGB_TO_LINEAR_LUT[i] = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    APCA_LUT[i] = v ** 2.4;
   }
 
   function cacheSet(map, key, value, limit) {
@@ -224,6 +224,65 @@
 
   function relativeLuminance(red, green, blue) {
     return 0.2126 * srgbToLinear(red) + 0.7152 * srgbToLinear(green) + 0.0722 * srgbToLinear(blue);
+  }
+
+  function apcaY(red, green, blue) {
+    const rIdx = red | 0;
+    const gIdx = green | 0;
+    const bIdx = blue | 0;
+    const lr = rIdx === red && rIdx >= 0 && rIdx <= 255 ? APCA_LUT[rIdx] : (clamp01(red / 255) ** 2.4);
+    const lg = gIdx === green && gIdx >= 0 && gIdx <= 255 ? APCA_LUT[gIdx] : (clamp01(green / 255) ** 2.4);
+    const lb = bIdx === blue && bIdx >= 0 && bIdx <= 255 ? APCA_LUT[bIdx] : (clamp01(blue / 255) ** 2.4);
+    const y = 0.2126729 * lr + 0.7151522 * lg + 0.0721750 * lb;
+    return y > 0.022 ? y : y + (0.022 - y) ** 1.414;
+  }
+
+  function apcaContrast(fgRgb, bgRgb) {
+    const yTxt = apcaY(fgRgb[0], fgRgb[1], fgRgb[2]);
+    const yBg = apcaY(bgRgb[0], bgRgb[1], bgRgb[2]);
+    if (Math.abs(yBg - yTxt) < 0.0005) return 0;
+    if (yBg > yTxt) {
+      const sapc = ((yBg ** 0.56) - (yTxt ** 0.57)) * 1.14;
+      return sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
+    }
+    const sapc = ((yBg ** 0.65) - (yTxt ** 0.62)) * 1.14;
+    return sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
+  }
+
+  function ensureApcaContrast(fgRgb, bgRgb, minLc) {
+    const bgOklch = rgbToOklchCached(bgRgb[0], bgRgb[1], bgRgb[2]);
+    const wantLighter = bgOklch.L < 0.55;
+    const current = apcaContrast(fgRgb, bgRgb);
+    if (wantLighter ? current <= -minLc : current >= minLc) {
+      return [fgRgb[0], fgRgb[1], fgRgb[2]];
+    }
+    const { L, C, H } = rgbToOklchCached(fgRgb[0], fgRgb[1], fgRgb[2]);
+    const chromaSteps = [C, C * 0.4, 0];
+    for (let s = 0; s < chromaSteps.length; s++) {
+      const testC = chromaSteps[s];
+      const extremeRgb = oklchToRgb(wantLighter ? 1 : 0, testC, H);
+      const extremeLc = apcaContrast(extremeRgb, bgRgb);
+      if (!(wantLighter ? extremeLc <= -minLc : extremeLc >= minLc)) continue;
+      let lo = wantLighter ? L : 0;
+      let hi = wantLighter ? 1 : L;
+      let best = extremeRgb;
+      for (let i = 0; i < 10; i++) {
+        const mid = (lo + hi) * 0.5;
+        const midRgb = oklchToRgb(mid, testC, H);
+        const lc = apcaContrast(midRgb, bgRgb);
+        if (wantLighter ? lc <= -minLc : lc >= minLc) {
+          best = midRgb;
+          if (wantLighter) hi = mid;
+          else lo = mid;
+        } else if (wantLighter) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      return best;
+    }
+    return wantLighter ? [255, 255, 255] : [0, 0, 0];
   }
 
   function rgbToOklch(red, green, blue) {
@@ -621,7 +680,7 @@
       if (role === 'fg') {
         if (L >= 0.74) return [rgb[0], rgb[1], rgb[2], alpha];
         if (C < 0.055) {
-          const newL = L <= 0.38 ? lerp(0.955, 0.91, L / 0.38) : lerp(0.91, 0.73, (L - 0.38) / 0.36);
+          const newL = L <= 0.38 ? lerp(0.968, 0.92, L / 0.38) : lerp(0.92, 0.75, (L - 0.38) / 0.36);
           return [...oklchToRgb(newL, C * 0.7, H), alpha];
         }
         const newL = lerp(0.79, 0.85, Math.min(1, L / 0.74));
@@ -712,6 +771,34 @@
       }
     }
     return -1;
+  }
+
+  function findTopLevelChar(text, targetChar) {
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === '(') depth++;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (ch === targetChar && depth === 0) return i;
+    }
+    return -1;
+  }
+
+  function splitTopLevelCommas(text) {
+    const parts = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === '(') depth++;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (ch === ',' && depth === 0) {
+        parts.push(text.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    parts.push(text.slice(start).trim());
+    return parts;
   }
 
   function splitTopLevelFirstComma(text) {
@@ -811,9 +898,33 @@
     return hasValidAlpha ? formatWrappedVarAlpha(mapped, alphaMatch[1]) : mapped;
   }
 
+  function tryRewriteStaticChannelsVarAlpha(fnName, inner, role, target) {
+    const slashIdx = findTopLevelChar(inner, '/');
+    if (slashIdx !== -1) {
+      const colorPart = inner.slice(0, slashIdx).trim();
+      const alphaPart = inner.slice(slashIdx + 1).trim();
+      if (!colorPart || !alphaPart || colorPart.includes('var(')) return null;
+      const parsed = parseColorCached(`${fnName}(${colorPart})`);
+      if (!parsed) return null;
+      const [r, g, b] = transformColor(parsed, 1, role, target);
+      return `rgb(${r} ${g} ${b} / ${alphaPart})`;
+    }
+    if (fnName !== 'rgb' && fnName !== 'rgba' && fnName !== 'hsl' && fnName !== 'hsla') return null;
+    const parts = splitTopLevelCommas(inner);
+    if (parts.length !== 4 || !parts[3].includes('var(')) return null;
+    if (parts[0].includes('var(') || parts[1].includes('var(') || parts[2].includes('var(')) return null;
+    const baseFn = fnName.replace(/a$/, '');
+    const parsed = parseColorCached(`${baseFn}(${parts[0]}, ${parts[1]}, ${parts[2]})`);
+    if (!parsed) return null;
+    const [r, g, b] = transformColor(parsed, 1, role, target);
+    return `rgb(${r} ${g} ${b} / ${parts[3]})`;
+  }
+
   function rewriteColorFunction(fnName, inner, role, target) {
     const wrapped = tryRewriteWrappedVarColor(fnName, inner, role, target);
     if (wrapped !== null) return wrapped;
+    const staticAlpha = tryRewriteStaticChannelsVarAlpha(fnName, inner, role, target);
+    if (staticAlpha !== null) return staticAlpha;
     if (inner.includes('var(')) return `${fnName}(${rewriteValueColors(inner, role, target)})`;
     return transformColorString(`${fnName}(${inner})`, role, target);
   }
@@ -968,9 +1079,80 @@
     return unchanged ? staticBg : null;
   }
 
+  const SHADOW_LENGTH_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:px|em|rem|ex|ch|vw|vh|vmin|vmax|cm|mm|in|pt|pc|%)?$|^0$/i;
+
+  function isSharpShadowLayer(layer) {
+    const tokens = splitTopLevelWhitespace(layer);
+    const lengths = [];
+    for (let i = 0; i < tokens.length; i++) {
+      if (SHADOW_LENGTH_RE.test(tokens[i])) lengths.push(tokens[i]);
+    }
+    if (lengths.length < 2) return false;
+    if (lengths.length === 2) return true;
+    return Math.abs(Number.parseFloat(lengths[2])) <= 0.5;
+  }
+
+  function classifySharpShadowColorRole(colorText, target) {
+    const parsed = parseColorCached(colorText);
+    if (!parsed || parsed[3] < 0.95) return 'bd';
+    const { L } = rgbToOklchCached(parsed[0], parsed[1], parsed[2]);
+    if (target === 'dark' ? L >= 0.94 : L <= 0.22) return 'bg';
+    return 'bd';
+  }
+
+  function rewriteSharpShadowLayer(layer, target) {
+    const tokens = splitTopLevelWhitespace(layer);
+    let changed = false;
+    const out = tokens.map((token) => {
+      if (token.toLowerCase() === 'inset' || SHADOW_LENGTH_RE.test(token)) return token;
+      const parsed = parseColorCached(token);
+      if (parsed) {
+        const role = classifySharpShadowColorRole(token, target);
+        const replaced = formatRgba(transformColor(parsed, parsed[3], role, target));
+        if (replaced !== token) changed = true;
+        return replaced;
+      }
+      const rewritten = rewriteValueColors(token, 'bd', target);
+      if (rewritten !== token) changed = true;
+      return rewritten;
+    });
+    return changed ? out.join(' ') : layer;
+  }
+
+  function rewriteBoxShadowValue(value, target) {
+    if (!value || value.trim().toLowerCase() === 'none') return value;
+    const layers = splitTopLevelCommas(value);
+    let changed = false;
+    const out = layers.map((layer) => {
+      const rewritten = isSharpShadowLayer(layer)
+        ? rewriteSharpShadowLayer(layer, target)
+        : rewriteValueColors(layer, 'shadow', target);
+      if (rewritten !== layer) changed = true;
+      return rewritten;
+    });
+    return changed ? out.join(', ') : value;
+  }
+
+  function extractStaticColorToken(rawValue) {
+    if (!rawValue || rawValue.includes('var(')) return null;
+    const direct = parseColorCached(rawValue);
+    if (direct) return direct;
+    const tokens = splitTopLevelWhitespace(rawValue.trim());
+    for (let i = 0; i < tokens.length; i++) {
+      const parsed = parseColorCached(tokens[i]);
+      if (parsed) return parsed;
+    }
+    return null;
+  }
+
+  function hasReadableBorderOnKeptBg(rawValue, keptStaticBg) {
+    const parsedBd = extractStaticColorToken(rawValue);
+    return Boolean(parsedBd && parsedBd[3] >= 0.5 && Math.abs(apcaContrast(parsedBd, keptStaticBg)) >= 25);
+  }
+
   function hasReadableContrastOnKeptBg(rawValue, keptStaticBg) {
     const parsedFg = parseColorCached(rawValue);
-    return Boolean(parsedFg && parsedFg[3] >= 0.5 && contrastRatioRgb(parsedFg, keptStaticBg) >= 3.5);
+    return Boolean(parsedFg && parsedFg[3] >= 0.5 && Math.abs(apcaContrast(parsedFg, keptStaticBg)) >= 55);
   }
 
   function rewriteStyleDeclarations(style, target, selectorText) {
@@ -1034,7 +1216,14 @@
         output.push(`${prop}: ${rawValue}${priority ? ` !${priority}` : ''}`);
         continue;
       }
-      const rewritten = rewriteValueColors(rawValue, role, target);
+      if (keptStaticBg && role === 'bd' && hasReadableBorderOnKeptBg(rawValue, keptStaticBg)) {
+        const priority = style.getPropertyPriority(prop);
+        output.push(`${prop}: ${rawValue}${priority ? ` !${priority}` : ''}`);
+        continue;
+      }
+      const rewritten = prop === 'box-shadow'
+        ? rewriteBoxShadowValue(rawValue, target)
+        : rewriteValueColors(rawValue, role, target);
       if (rewritten !== rawValue || (keptStaticBg && (prop === 'background' || prop === 'background-color'))) {
         const priority = style.getPropertyPriority(prop);
         output.push(`${prop}: ${rewritten}${priority ? ` !${priority}` : ''}`);
@@ -2121,7 +2310,10 @@
       const role = getPropertyRole(prop);
       if (!role) continue;
       if (keptStaticBg && role === 'fg' && hasReadableContrastOnKeptBg(rawValue, keptStaticBg)) continue;
-      const rewritten = rewriteValueColors(rawValue, role, target);
+      if (keptStaticBg && role === 'bd' && hasReadableBorderOnKeptBg(rawValue, keptStaticBg)) continue;
+      const rewritten = prop === 'box-shadow'
+        ? rewriteBoxShadowValue(rawValue, target)
+        : rewriteValueColors(rawValue, role, target);
       if (rewritten !== rawValue) {
         styleWrites.push({ element, prop, value: rewritten, priority });
         if (prop === 'background' || prop === 'background-color') patchedBg = true;
@@ -2131,10 +2323,10 @@
   }
 
   function isWrongBorderPolarity(parsed, target) {
-    const { L } = rgbToOklchCached(parsed[0], parsed[1], parsed[2]);
+    const { L, C } = rgbToOklchCached(parsed[0], parsed[1], parsed[2]);
     const alpha = parsed[3];
-    if (target === 'light') return L < 0.65 || (L > 0.7 && alpha < 0.5);
-    return L > 0.50 || (L < 0.3 && alpha < 0.5);
+    if (target === 'light') return (L > 0.7 && alpha < 0.5) || L < 0.32 || (L < 0.55 && C < 0.055);
+    return (L < 0.3 && alpha < 0.5) || L > 0.75 || (L > 0.50 && C < 0.055);
   }
 
   function pruneDisconnectedEntries() {
@@ -2282,26 +2474,64 @@
     return nextRgba;
   }
 
-  function planFgFallback(element, fg, bg, pendingBgRgba, backupRecord, target, plan) {
-    if (!fg || fg[3] < 0.5 || element.hasAttribute?.(FALLBACK_FG_ATTR)) return;
-    const effectiveBg = pendingBgRgba
-      || (element.hasAttribute?.(FALLBACK_BG_ATTR) ? parseColorCached(element.style.getPropertyValue('background-color')) : bg);
-    const effBgOklch = effectiveBg && effectiveBg[3] >= 0.7
-      ? rgbToOklchCached(effectiveBg[0], effectiveBg[1], effectiveBg[2])
-      : null;
-    const keptDarkOrAccentBg = effBgOklch !== null && (isVividAccent(effBgOklch) || (target !== 'light' && effBgOklch.L <= 0.42));
-    if (keptDarkOrAccentBg) {
-      if (contrastRatioRgb(fg, effectiveBg) < 3.5) {
-        plan.attrWrites.push({ element, attr: FALLBACK_FG_ATTR, value: '', kind: 'fallback' });
-        plan.styleWrites.push({ element, prop: 'color', value: 'rgb(255, 255, 255)', priority: 'important' });
-      }
-      return;
+  function compositeRgbaOver(fgRgba, bgRgb) {
+    const a = clamp01(fgRgba[3]);
+    const inv = 1 - a;
+    return [
+      Math.round(fgRgba[0] * a + bgRgb[0] * inv),
+      Math.round(fgRgba[1] * a + bgRgb[1] * inv),
+      Math.round(fgRgba[2] * a + bgRgb[2] * inv),
+      1,
+    ];
+  }
+
+  function resolveEffectiveBg(element, ownBg, pendingBgRgba, target, effectiveBgMap) {
+    const ownCandidate = pendingBgRgba
+      || (element.hasAttribute?.(FALLBACK_BG_ATTR) ? parseColorCached(element.style.getPropertyValue('background-color')) : ownBg);
+    if (ownCandidate && ownCandidate[3] >= 0.99) {
+      effectiveBgMap.set(element, ownCandidate);
+      return ownCandidate;
     }
-    const fgOklch = rgbToOklchCached(fg[0], fg[1], fg[2]);
-    const threshold = TARGET_PROFILES[target].wrongFgL;
-    const wrongFg = target === 'light' ? fgOklch.L > threshold : fgOklch.L < threshold;
-    if (!wrongFg || backupRecord?.has('color')) return;
-    const nextFg = formatRgba(transformColor(fg, fg[3], 'fg', target));
+    const layers = ownCandidate && ownCandidate[3] > 0.01 ? [ownCandidate] : [];
+    let baseRgb = null;
+    for (let cur = element.parentElement; cur; cur = cur.parentElement) {
+      const cached = effectiveBgMap.get(cur);
+      if (cached) {
+        baseRgb = cached;
+        break;
+      }
+      const curFallback = cur.hasAttribute?.(FALLBACK_BG_ATTR)
+        ? parseColorCached(cur.style.getPropertyValue('background-color'))
+        : null;
+      const curRaw = curFallback ? null : getComputedStyle(cur).backgroundColor;
+      const curBg = curFallback || ((!curRaw || curRaw === 'rgba(0, 0, 0, 0)' || curRaw === 'transparent') ? null : parseColorCached(curRaw));
+      if (!curBg || curBg[3] <= 0.01) continue;
+      if (curBg[3] >= 0.99) {
+        baseRgb = curBg;
+        effectiveBgMap.set(cur, curBg);
+        break;
+      }
+      layers.push(curBg);
+    }
+    let resolved = baseRgb || parseColorCached(TARGET_PROFILES[target].pageBg) || [16, 16, 16, 1];
+    for (let i = layers.length - 1; i >= 0; i--) {
+      resolved = compositeRgbaOver(layers[i], resolved);
+    }
+    effectiveBgMap.set(element, resolved);
+    return resolved;
+  }
+
+  function planFgFallback(element, fg, effectiveBg, backupRecord, plan) {
+    if (!fg || fg[3] < 0.5 || element.hasAttribute?.(FALLBACK_FG_ATTR)) return;
+    const effBgL = rgbToOklchCached(effectiveBg[0], effectiveBg[1], effectiveBg[2]).L;
+    const wantLighter = effBgL < 0.55;
+    const currentLc = apcaContrast(fg, effectiveBg);
+    if (wantLighter ? currentLc <= -60 : currentLc >= 60) return;
+    if (backupRecord?.has('color')) return;
+    const effTarget = wantLighter ? 'dark' : 'light';
+    const mapped = transformColor(fg, fg[3], 'fg', effTarget);
+    const ensured = ensureApcaContrast(mapped, effectiveBg, 65);
+    const nextFg = formatRgba([ensured[0], ensured[1], ensured[2], fg[3]]);
     plan.attrWrites.push({ element, attr: FALLBACK_FG_ATTR, value: '', kind: 'fallback' });
     plan.styleWrites.push({ element, prop: 'color', value: nextFg, priority: 'important' });
   }
@@ -2359,7 +2589,7 @@
     plan.attrWrites.push({ element, attr: FALLBACK_BD_ATTR, value: '', kind: 'fallback' });
   }
 
-  function planElementComputedFallbacks(element, patchedInlineBg, target, plan) {
+  function planElementComputedFallbacks(element, patchedInlineBg, target, plan, effectiveBgMap) {
     const cs = getComputedStyle(element);
     const bgRaw = cs.backgroundColor;
     const bg = (!bgRaw || bgRaw === 'rgba(0, 0, 0, 0)' || bgRaw === 'transparent') ? null : parseColorCached(bgRaw);
@@ -2370,8 +2600,9 @@
     } else {
       planMonoRemovalIfPatched(element, plan.attrWrites);
     }
+    const effectiveBg = resolveEffectiveBg(element, bg, pendingBgRgba, target, effectiveBgMap);
     const backupRecord = state.dom.inlineBackups.get(element);
-    planFgFallback(element, fg, bg, pendingBgRgba, backupRecord, target, plan);
+    planFgFallback(element, fg, effectiveBg, backupRecord, plan);
     planBorderAndOutlineFallback(element, cs, backupRecord, target, plan);
     planScrollbarFallback(element, cs, backupRecord, target, plan);
   }
@@ -2395,6 +2626,7 @@
     // 先集中写入内联颜色覆写，避免后续 getComputedStyle 与写入交错触发重算
     collectInlineStyleWrites(elements, startIdx, endIdx, target, patchedInlineBgSet);
 
+    const effectiveBgMap = new Map();
     const readPlan = createPatchPlan();
     for (let i = startIdx; i < endIdx; i++) {
       const element = elements[i];
@@ -2405,7 +2637,7 @@
         planMonochromeFlag(element, analysis, target, readPlan.attrWrites);
         continue;
       }
-      planElementComputedFallbacks(element, patchedInlineBgSet.has(element), target, readPlan);
+      planElementComputedFallbacks(element, patchedInlineBgSet.has(element), target, readPlan, effectiveBgMap);
     }
     flushPatchPlan(readPlan);
   }
@@ -2930,6 +3162,8 @@
       oklchToRgb,
       transformColor,
       transformColorString,
+      apcaContrast,
+      ensureApcaContrast,
       detectTargetMode,
       rewriteStyleSheetRules,
       buildBaseCss,
