@@ -37,10 +37,17 @@ function createElementStub(tag) {
     style,
     children: [],
     isConnected: true,
-    setAttribute(name, value) { attributes.set(name, value); },
+    hasAttribute(name) { return attributes.has(name); },
+    setAttribute(name, value) {
+      attributes.set(name, value);
+      if (name === 'id') this.id = value;
+    },
     removeAttribute(name) { attributes.delete(name); },
     getAttribute(name) {
       return name === 'style' ? JSON.stringify(style) : attributes.get(name) ?? null;
+    },
+    getBoundingClientRect() {
+      return this.__rect ?? { width: 100, height: 40 };
     },
     matches(selector) {
       return selector.split(',').some((name) => name.trim() === '*' || name.trim() === tag);
@@ -55,6 +62,14 @@ function createElementStub(tag) {
     appendChild(child) {
       this.children.push(child);
       child.parentElement = this;
+    },
+    remove() {
+      this.isConnected = false;
+      const list = this.parentElement?.children;
+      if (!list) return;
+      const index = list.indexOf(this);
+      if (index !== -1) list.splice(index, 1);
+      this.parentElement = null;
     },
     addEventListener(type, handler) {
       listeners.set(type, handler);
@@ -83,6 +98,9 @@ function loadScriptSandbox({ storage, readyState = 'complete', media = [], autoF
   const frames = new Map();
   let frameId = 0;
   const sandbox = {
+    atob: globalThis.atob,
+    innerWidth: 1280,
+    innerHeight: 800,
     console: {
       log() {},
       error() {},
@@ -94,8 +112,23 @@ function loadScriptSandbox({ storage, readyState = 'complete', media = [], autoF
       addEventListener(type, handler) {
         domListeners.set(type, handler);
       },
-      createElement(tag) {
+      createElementNS(_, tag) {
         return createElementStub(tag);
+      },
+      createElement(tag) {
+        const el = createElementStub(tag);
+        if (tag === 'canvas') {
+          el.getContext = () => ({
+            clearRect() {},
+            drawImage(img) { this.__lastImg = img; },
+            getImageData(x, y, w, h) {
+              const img = this.__lastImg;
+              if (img?.__tainted) throw new Error('SecurityError');
+              return { data: img?.__pixels ?? new Uint8ClampedArray(w * h * 4) };
+            },
+          });
+        }
+        return el;
       },
       body: createElementStub('body'),
       querySelectorAll(selector) { return this.body.querySelectorAll(selector); },
@@ -111,6 +144,7 @@ function loadScriptSandbox({ storage, readyState = 'complete', media = [], autoF
         fill: element.__fill ?? 'rgb(0, 0, 0)',
         stroke: element.__stroke ?? 'none',
         backgroundColor: element.__backgroundColor ?? '',
+        position: element.__position ?? 'static',
       };
       // 逐次读取日志：锁定"读发生在哪次写入之后、冻结与否"的次序契约
       sandbox.__computedReads.push({ element, frozen: sandbox.__freezeAtRead, filter: computed.filter });
@@ -176,12 +210,19 @@ function applyNeutralFilter(value, filter) {
   filter = filter.replace(/var\(--11ze-original-filter,\s*\)/g, '');
   for (const [, name, amount] of filter.matchAll(/([\w-]+)\(([^)]+)\)/g)) {
     assert.ok(
-      ['invert', 'contrast', 'hue-rotate', 'saturate', 'brightness'].includes(name),
+      ['invert', 'contrast', 'hue-rotate', 'saturate', 'brightness', 'url'].includes(name),
       `未支持的验收滤镜：${name}`,
     );
     if (name === 'invert') value = value + (255 - 2 * value) * Number(amount);
     if (name === 'contrast') value = (value - 127.5) * Number(amount) + 127.5;
     if (name === 'brightness') value = value * Number(amount);
+    if (name === 'url' && amount.includes('reverse-color-mode-dark-tone-inv')) {
+      const normalized = Math.max(0, Math.min(1, ((value / 255) - 0.05) / 0.9));
+      value = (normalized ** (1 / 0.68)) * 255;
+    } else if (name === 'url' && amount.includes('reverse-color-mode-dark-tone')) {
+      const normalized = Math.max(0, Math.min(1, value / 255));
+      value = (0.9 * (normalized ** 0.68) + 0.05) * 255;
+    }
     value = Math.max(0, Math.min(255, value));
   }
   return value;
@@ -195,13 +236,14 @@ function mediaFilterOf(css) {
   return css.match(/img, video[^{}]+\{\s*filter:\s*([^;]+)/)[1];
 }
 
-test('分向调色（暗色方向）：纯黑字封顶 #f2，纯白底落到 #0d，中灰保持中灰', () => {
+test('分向调色（暗色方向）：纯黑字封顶 #f2，纯白底落到 #0d，中灰经感知伽马抬升', () => {
   const css = loadScriptHooks().buildReverseColorCss();
   const pageFilter = pageFilterOf(css);
-  assert.match(pageFilter, /contrast\(0\.9\)/, '暗色方向由 contrast 收端点');
+  assert.match(pageFilter, /url\(#reverse-color-mode-dark-tone\)/, '暗色方向由感知伽马曲线收端点并抬中灰');
   assert.ok(Math.abs(applyNeutralFilter(0, pageFilter) - 242.25) < 0.01);
   assert.ok(Math.abs(applyNeutralFilter(255, pageFilter) - 12.75) < 0.01);
-  assert.ok(Math.abs(applyNeutralFilter(127.5, pageFilter) - 127.5) < 0.01);
+  const mid = applyNeutralFilter(127.5, pageFilter);
+  assert.ok(mid > 150 && mid < 162, `中灰应经伽马曲线抬升至约 155.8，实际为 ${mid}`);
 });
 
 test('分向调色（亮色方向）：#121212 底抬回 #f6，正文保持 #18', () => {
@@ -213,12 +255,12 @@ test('分向调色（亮色方向）：#121212 底抬回 #f6，正文保持 #18'
   assert.ok(Math.abs(applyNeutralFilter(232, pageFilter) - 23.92) < 0.01);
 });
 
-test('媒体补偿按当前链求逆：暗向 saturate+contrast，亮向 brightness', () => {
+test('媒体补偿按当前链求逆：暗向 saturate+伽马逆滤镜，亮向 brightness', () => {
   const { buildReverseColorCss, TUNING } = loadScriptHooks();
   const mediaOf = mediaFilterOf;
   assert.match(
     mediaOf(buildReverseColorCss(TUNING.dark)),
-    /saturate\(1\.0869565217391304\) contrast\(1\.1111111111111112\) hue-rotate\(180deg\) invert\(1\)/,
+    /saturate\(1\.0526315789473684\) url\(#reverse-color-mode-dark-tone-inv\) hue-rotate\(180deg\) invert\(1\)/,
   );
   assert.match(
     mediaOf(buildReverseColorCss(TUNING.light)),
@@ -246,13 +288,18 @@ test('暗向媒体补偿：黑位与高光封顶（端点压缩的已知代价�
   assert.ok(Math.abs(roundTrip(255) - 242.25) < 0.01, '纯白裁到 #f2，正好压掉照片眩光');
 });
 
-test('原生细节：选区按链预反算、文字灰度抗锯齿；根滚动条刻意不动', () => {
+test('原生细节：选区按链预反算、仅亮向文字灰度抗锯齿；根滚动条刻意不动', () => {
   const { buildReverseColorCss, TUNING } = loadScriptHooks();
   const dark = buildReverseColorCss(TUNING.dark);
-  assert.match(dark, /::selection \{\s*background: #97bdf7 !important;/, '选区源色按链预反算');
-  assert.match(dark, /-webkit-font-smoothing: antialiased/);
+  assert.match(dark, /::selection \{\s*background: #b8d8fe !important;/, '选区源色按链预反算');
+  assert.doesNotMatch(
+    dark,
+    /-webkit-font-smoothing:\s*antialiased/,
+    '暗向先按白底深字光栅化再反相，灰度抗锯齿叠加 sRGB 反相会让笔画双重变细发虚',
+  );
   const light = buildReverseColorCss(TUNING.light);
   assert.match(light, /::selection \{\s*background: #162944 !important;/);
+  assert.match(light, /-webkit-font-smoothing:\s*antialiased/, '亮向先按暗底浅字光栅化再反相，保留灰度抗锯齿抑制偏粗');
   for (const css of [dark, light]) {
     assert.doesNotMatch(
       css,
@@ -271,14 +318,14 @@ test('判向：body 亮色背景走暗色链，暗色背景走亮色链', () => 
   const light = loadScriptSandbox();
   light.document.body.__backgroundColor = 'rgb(255, 255, 255)';
   light.__menuCommands['切换']();
-  assert.match(light.__styleCalls[0], /contrast\(0\.9\)/, '亮页反相成暗色');
+  assert.match(light.__styleCalls[0], /url\(#reverse-color-mode-dark-tone\)/, '亮页反相成暗色');
 
   const dark = loadScriptSandbox();
   dark.document.body.__backgroundColor = 'rgb(18, 18, 18)';
   dark.__menuCommands['切换']();
   const pageRule = dark.__styleCalls[0].match(/html\s*\{[^}]*\}/)[0];
   assert.match(pageRule, /brightness\(1\.04\)/, '暗页反相成亮色');
-  assert.doesNotMatch(pageRule, /contrast/, '暗色方向才用 contrast 收端点');
+  assert.doesNotMatch(pageRule, /reverse-color-mode-dark-tone/, '暗色方向才用伽马曲线收端点');
 });
 
 test('判向（透明回退）：body 透明读 html，都透明按亮页处理', () => {
@@ -294,7 +341,7 @@ test('判向（透明回退）：body 透明读 html，都透明按亮页处理'
   fallback.document.body.__backgroundColor = 'transparent';
   fallback.document.documentElement = createElementStub('html');
   fallback.__menuCommands['切换']();
-  assert.match(fallback.__styleCalls[0].match(/html\s*\{[^}]*\}/)[0], /contrast\(0\.9\)/, '无可用背景色时按亮页处理');
+  assert.match(fallback.__styleCalls[0].match(/html\s*\{[^}]*\}/)[0], /url\(#reverse-color-mode-dark-tone\)/, '无可用背景色时按亮页处理');
 });
 
 test('颜色解析：rgb / color(srgb) / oklch / oklab / lab / lch，透明与未知', () => {
@@ -351,7 +398,7 @@ test('原有 important 滤镜：补偿生效且关闭后还原内联值与优先
   photo.style.setProperty('filter', 'grayscale(1)', 'important');
   const sandbox = loadScriptSandbox({ media: [photo] });
   sandbox.__menuCommands['切换']();
-  assert.match(photo.style.filter, /var\(--11ze-original-filter,\s*\).*contrast\(/, '内联 important 不能挡住媒体补偿');
+  assert.match(photo.style.filter, /var\(--11ze-original-filter,\s*\).*reverse-color-mode-dark-tone-inv/, '内联 important 不能挡住媒体补偿');
   assert.equal(photo.style.getPropertyValue('--11ze-original-filter'), 'grayscale(1)');
   sandbox.__menuCommands['切换']();
   assert.equal(photo.style.filter, 'grayscale(1)');
@@ -364,7 +411,7 @@ test('样式表 important 滤镜：采集计算值并用内联补偿，关闭后
   const sandbox = loadScriptSandbox({ media: [photo] });
   sandbox.__menuCommands['切换']();
   assert.equal(photo.style.getPropertyValue('--11ze-original-filter'), 'grayscale(1)');
-  assert.match(photo.style.filter, /var\(--11ze-original-filter,\s*\).*contrast\(/);
+  assert.match(photo.style.filter, /var\(--11ze-original-filter,\s*\).*reverse-color-mode-dark-tone-inv/);
   assert.equal(photo.style.getPropertyPriority('filter'), 'important');
   sandbox.__menuCommands['切换']();
   assert.equal(photo.style.getPropertyValue('filter'), '');
@@ -438,8 +485,9 @@ test('滤镜更新：不采集自己的补偿，保留站点的新值和关闭�
 
 // 纵深防御：内联 filter 若被写回 computed 展开链（写入方不限），尾部带脚本补偿，
 // 采集时若不剥离，每轮重算链叠一层（闪、卡、负片）。
-const EXPANDED_CHAIN_ROUNDED = ' saturate(1.08696) contrast(1.11111) hue-rotate(180deg) invert(1)';
-const EXPANDED_CHAIN_DRIFT = ' saturate(1.0869) contrast(1.11103) hue-rotate(179.867deg) invert(0.999261)';
+const EXPANDED_CHAIN_ROUNDED = ' saturate(1.05263) url("#reverse-color-mode-dark-tone-inv") hue-rotate(180deg) invert(1)';
+const EXPANDED_CHAIN_DRIFT = ' saturate(1.0526) url("#reverse-color-mode-dark-tone-inv") hue-rotate(179.867deg) invert(0.999261)';
+const EXPANDED_CHAIN_FULL_URL = ' saturate(1.05263) url("https://openuserjs.org/users/11ze/scripts#reverse-color-mode-dark-tone-inv") hue-rotate(180deg) invert(1)';
 const EXPANDED_CHAIN_LIGHT = ' brightness(0.96154) hue-rotate(180deg) invert(1)';
 
 function writeInlineFilter(sandbox, photo, filter) {
@@ -466,6 +514,15 @@ test('补偿链自捕获回归：写回插值漂移形态同样剥离', () => {
   const sandbox = loadScriptSandbox({ media: [photo] });
   sandbox.__menuCommands['切换']();
   writeInlineFilter(sandbox, photo, `brightness(0.94)${EXPANDED_CHAIN_DRIFT}`);
+  assert.equal(photo.style.getPropertyValue('--11ze-original-filter'), 'brightness(0.94)');
+});
+
+test('补偿链自捕获回归：带完整源 URL 的逆滤镜展开链同样剥离', () => {
+  const photo = createElementStub('img');
+  photo.style.setProperty('filter', 'brightness(0.94)', 'important');
+  const sandbox = loadScriptSandbox({ media: [photo] });
+  sandbox.__menuCommands['切换']();
+  writeInlineFilter(sandbox, photo, `brightness(0.94)${EXPANDED_CHAIN_FULL_URL}`);
   assert.equal(photo.style.getPropertyValue('--11ze-original-filter'), 'brightness(0.94)');
 });
 
@@ -1064,13 +1121,13 @@ test('加载期纠偏：document-start 按亮页兜底，DOM 就绪后按真实�
   const storage = createStorageStub({ [STORAGE_KEY]: 'true' });
   const sandbox = loadScriptSandbox({ storage, media: [photo], readyState: 'loading' });
 
-  assert.match(sandbox.__styleCalls[0], /contrast\(0\.9\)/, 'document-start 读不到 body 背景，先按亮页兜底');
+  assert.match(sandbox.__styleCalls[0], /url\(#reverse-color-mode-dark-tone\)/, 'document-start 读不到 body 背景，先按亮页兜底');
   sandbox.document.body.__backgroundColor = 'rgb(18, 18, 18)';
   sandbox.__domListeners.get('DOMContentLoaded')();
 
   const sheet = sandbox.__styleElements[0];
   assert.match(sheet.textContent, /brightness\(1\.04\)/, '暗站点在 DOM 就绪后切到亮向链');
-  assert.doesNotMatch(sheet.textContent.match(/html\s*\{[^}]*\}/)[0], /contrast/);
+  assert.doesNotMatch(sheet.textContent.match(/html\s*\{[^}]*\}/)[0], /reverse-color-mode-dark-tone/);
   assert.match(photo.style.filter, /brightness\(0\.9615384615384615\)/, '媒体补偿跟着换链');
 });
 
@@ -1090,14 +1147,14 @@ test('判向（亮页边界）：#fafafa 与铺在白底上的半透明薄黑都
   const offWhite = loadScriptSandbox();
   offWhite.document.body.__backgroundColor = 'rgb(250, 250, 250)';
   offWhite.__menuCommands['切换']();
-  assert.match(pageFilterOf(offWhite.__styleCalls[0]), /contrast\(0\.9\)/);
+  assert.match(pageFilterOf(offWhite.__styleCalls[0]), /url\(#reverse-color-mode-dark-tone\)/);
 
   const translucent = loadScriptSandbox();
   translucent.document.body.__backgroundColor = 'rgba(0, 0, 0, 0.04)';
   translucent.__menuCommands['切换']();
   assert.match(
     pageFilterOf(translucent.__styleCalls[0]),
-    /contrast\(0\.9\)/,
+    /url\(#reverse-color-mode-dark-tone\)/,
     'rgba(0,0,0,.04) 铺在白底上仍是亮页，只看前景色亮度会误判成暗页',
   );
 });
@@ -1126,4 +1183,275 @@ test('补偿链剥离：两条 TUNING 逆链都能识别，形状来自 media �
     sandbox.__menuCommands['切换']();
     assert.equal(photo.style.getPropertyValue('filter'), 'grayscale(1)');
   }
+});
+
+test('单色 SVG img 图标：currentColor、纯黑与默认黑跟随页面变色，彩色与渐变保留补偿', () => {
+  const encodeBase64Svg = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+  const monoCases = [
+    ['base64 currentColor', encodeBase64Svg('<svg xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M0 0h10v10z"/></svg>')],
+    ['url-encoded #000', `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><path fill="#000" d="M0 0h10v10z"/></svg>')}`],
+    ['default black fill', encodeBase64Svg('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h10v10z"/></svg>')],
+  ];
+  const colorCases = [
+    ['colored fill', encodeBase64Svg('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#4f46e5" width="10" height="10"/></svg>')],
+    ['linearGradient', encodeBase64Svg('<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop stop-color="#000"/></linearGradient></defs><rect fill="url(#g)" width="10" height="10"/></svg>')],
+    ['embedded image', encodeBase64Svg('<svg xmlns="http://www.w3.org/2000/svg"><image href="x.png" width="10" height="10"/></svg>')],
+  ];
+  const icons = [...monoCases, ...colorCases].map(([label, src]) => {
+    const img = createElementStub('img');
+    img.src = src;
+    img.__label = label;
+    return img;
+  });
+  const sandbox = loadScriptSandbox({ media: icons });
+  sandbox.__menuCommands['切换']();
+  const css = sandbox.__styleCalls[0];
+  assert.match(css, /img\[data-11ze-monochrome\]/, '样式表须匹配单色 img 标记');
+
+  for (const img of icons.slice(0, monoCases.length)) {
+    assert.equal(img.getAttribute('data-11ze-monochrome'), '', `${img.__label} 应标为单色`);
+    assert.equal(img.style.filter, 'var(--11ze-original-filter, none)', `${img.__label} 不得叠加媒体补偿`);
+  }
+  for (const img of icons.slice(monoCases.length)) {
+    assert.equal(img.getAttribute('data-11ze-monochrome'), null, `${img.__label} 不得标为单色`);
+    assert.match(img.style.filter, /var\(--11ze-original-filter,\s*\).*saturate\(/, `${img.__label} 应保留媒体补偿`);
+  }
+
+  sandbox.__menuCommands['切换']();
+  for (const img of icons) {
+    assert.equal(img.getAttribute('data-11ze-monochrome'), null, `关闭后清除 ${img.__label} 标记`);
+    assert.equal(img.style.getPropertyValue('filter'), '', `关闭后清除 ${img.__label} 内联滤镜`);
+  }
+});
+
+function makeRasterPixels({ width, height, opaque, color = [0, 0, 0, 255], secondColor = null }) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < opaque; i++) {
+    const px = secondColor && i % 2 === 1 ? secondColor : color;
+    const offset = i * 4;
+    data[offset] = px[0];
+    data[offset + 1] = px[1];
+    data[offset + 2] = px[2];
+    data[offset + 3] = px[3];
+  }
+  return data;
+}
+
+function makeRasterImg({ src, width, height, complete = true, pixels, tainted = false }) {
+  const img = createElementStub('img');
+  img.src = src;
+  img.naturalWidth = width;
+  img.naturalHeight = height;
+  img.complete = complete;
+  img.__pixels = pixels;
+  img.__tainted = tainted;
+  return img;
+}
+
+test('透明底单色小位图 img 图标：单色黑标为跟随页面变色，彩色/无透明/高跨度/大图/跨域保留补偿', () => {
+  const monoBlack = makeRasterImg({
+    src: 'data:image/png;base64,mono',
+    width: 32,
+    height: 32,
+    pixels: makeRasterPixels({ width: 32, height: 32, opaque: 104, color: [0, 0, 0, 255] }),
+  });
+  const colored = makeRasterImg({
+    src: 'data:image/png;base64,color',
+    width: 40,
+    height: 40,
+    pixels: makeRasterPixels({ width: 40, height: 40, opaque: 300, color: [0, 180, 240, 255] }),
+  });
+  const opaqueNoAlpha = makeRasterImg({
+    src: 'data:image/png;base64,opaque',
+    width: 32,
+    height: 32,
+    pixels: makeRasterPixels({ width: 32, height: 32, opaque: 32 * 32, color: [0, 0, 0, 255] }),
+  });
+  const bwPhoto = makeRasterImg({
+    src: 'data:image/png;base64,bwphoto',
+    width: 48,
+    height: 48,
+    pixels: makeRasterPixels({
+      width: 48,
+      height: 48,
+      opaque: 400,
+      color: [0, 0, 0, 255],
+      secondColor: [240, 240, 240, 255],
+    }),
+  });
+  const largeImg = makeRasterImg({
+    src: 'data:image/png;base64,large',
+    width: 80,
+    height: 80,
+    pixels: makeRasterPixels({ width: 80, height: 80, opaque: 100, color: [0, 0, 0, 255] }),
+  });
+  const taintedImg = makeRasterImg({
+    src: 'https://other.example/icon.png',
+    width: 32,
+    height: 32,
+    tainted: true,
+  });
+
+  const sandbox = loadScriptSandbox({
+    media: [monoBlack, colored, opaqueNoAlpha, bwPhoto, largeImg, taintedImg],
+  });
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(monoBlack.getAttribute('data-11ze-monochrome'), '', '透明底纯黑 32x32 图标应标为单色');
+  assert.equal(monoBlack.style.filter, 'var(--11ze-original-filter, none)');
+
+  for (const [el, label] of [
+    [colored, '彩色透明图标'],
+    [opaqueNoAlpha, '无透明底图标'],
+    [bwPhoto, '亮度跨度过大的黑白图'],
+    [largeImg, '超过 64px 的大图'],
+    [taintedImg, '跨域 tainted 图片'],
+  ]) {
+    assert.equal(el.getAttribute('data-11ze-monochrome'), null, `${label}不得标为单色`);
+    assert.match(el.style.filter, /var\(--11ze-original-filter,\s*\).*saturate\(/, `${label}应保留补偿`);
+  }
+});
+
+test('延迟加载位图 img：load 完成后重新评估并标为单色', () => {
+  const deferred = makeRasterImg({
+    src: 'data:image/png;base64,deferred',
+    width: 0,
+    height: 0,
+    complete: false,
+    pixels: makeRasterPixels({ width: 32, height: 32, opaque: 100, color: [0, 0, 0, 255] }),
+  });
+  const sandbox = loadScriptSandbox({ media: [deferred], autoFlushFrames: false });
+  sandbox.__menuCommands['切换']();
+  assert.equal(deferred.getAttribute('data-11ze-monochrome'), null, '未加载完成前先保留补偿');
+
+  deferred.complete = true;
+  deferred.naturalWidth = 32;
+  deferred.naturalHeight = 32;
+  sandbox.__domListeners.get('load')({ target: deferred });
+  sandbox.__flushFrames();
+
+  assert.equal(deferred.getAttribute('data-11ze-monochrome'), '', 'load 完成后应重新识别为单色');
+  assert.equal(deferred.style.filter, 'var(--11ze-original-filter, none)');
+});
+
+test('亮页深色块保暗：最外层深色块套逆链，嵌套子块与内部媒体不三重反转，关闭完整清理且冻结落定', () => {
+  const nav = createElementStub('nav');
+  nav.__backgroundColor = 'rgb(44, 62, 80)';
+  nav.__rect = { width: 1200, height: 50 };
+  const activeTab = createElementStub('a');
+  activeTab.__backgroundColor = 'rgb(26, 36, 47)';
+  activeTab.__rect = { width: 100, height: 50 };
+  const navImg = createElementStub('img');
+  navImg.src = 'https://example.com/logo.png';
+  const navSvg = createElementStub('svg');
+  navSvg.__fill = 'rgb(255, 0, 0)';
+  activeTab.appendChild(navImg);
+  activeTab.appendChild(navSvg);
+  nav.appendChild(activeTab);
+
+  const badge = createElementStub('span');
+  badge.__backgroundColor = 'rgb(51, 51, 51)';
+  badge.__rect = { width: 80, height: 30 };
+
+  const sandbox = loadScriptSandbox({ media: [nav, badge] });
+  sandbox.document.body.__backgroundColor = 'rgb(230, 230, 230)';
+  sandbox.__menuCommands['切换']();
+
+  const css = sandbox.__styleCalls[0];
+  assert.match(css, /\[data-11ze-preserve-surface\]/, '反转表须包含保暗块选择器');
+  assert.match(
+    css,
+    /\[data-11ze-preserve-surface\]\s+:is\(img,\s*video,\s*iframe,\s*canvas,\s*svg\)\s*\{\s*filter:\s*var\(--11ze-original-filter,\s*none\)\s*!important/,
+    '保暗块内媒体须豁免双反转以防三重反转',
+  );
+  assert.match(
+    sandbox.__styleCalls[1],
+    /\[data-11ze-preserve-surface\]/,
+    '采集冻结表须覆盖保暗块',
+  );
+
+  assert.equal(nav.getAttribute('data-11ze-preserve-surface'), '', '顶栏应保暗');
+  assert.match(nav.style.filter, /var\(--11ze-original-filter,\s*\).*saturate\(/);
+  assert.equal(badge.getAttribute('data-11ze-preserve-surface'), '', '深色徽章应保暗');
+  assert.equal(activeTab.getAttribute('data-11ze-preserve-surface'), null, '嵌套深色子块不得重复保暗');
+  assert.equal(navImg.style.filter, 'var(--11ze-original-filter, none)', '保暗块内 img 不得三重反转');
+  assert.equal(navSvg.style.filter, 'var(--11ze-original-filter, none)', '保暗块内 svg 不得三重反转');
+
+  sandbox.__menuCommands['切换']();
+  assert.equal(nav.getAttribute('data-11ze-preserve-surface'), null, '关闭后移除保暗属性');
+  assert.equal(badge.getAttribute('data-11ze-preserve-surface'), null);
+  assert.equal(nav.style.getPropertyValue('filter'), '');
+  assert.equal(nav.style.getPropertyValue('--11ze-original-filter'), '');
+  const navReads = sandbox.__computedReads.filter((r) => r.element === nav);
+  const lastNavRead = navReads[navReads.length - 1];
+  assert.ok(lastNavRead && lastNavRead.frozen === false && !lastNavRead.filter.includes('var('),
+    '关闭时保暗块落定读取须在冻结区内且在清滤镜之后');
+});
+
+test('亮页深色块保暗边界：含 fixed 后代、全屏大容器与细线跳过保暗', () => {
+  const withFixed = createElementStub('div');
+  withFixed.__backgroundColor = 'rgb(30, 30, 30)';
+  withFixed.__rect = { width: 800, height: 60 };
+  const fixedChild = createElementStub('div');
+  fixedChild.__position = 'fixed';
+  fixedChild.__rect = { width: 40, height: 40 };
+  withFixed.appendChild(fixedChild);
+
+  const wrapper = createElementStub('div');
+  wrapper.__backgroundColor = 'rgb(20, 20, 20)';
+  wrapper.__rect = { width: 1200, height: 700 };
+
+  const hairline = createElementStub('div');
+  hairline.__backgroundColor = 'rgb(20, 20, 20)';
+  hairline.__rect = { width: 500, height: 2 };
+
+  const sandbox = loadScriptSandbox({ media: [withFixed, wrapper, hairline] });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(withFixed.getAttribute('data-11ze-preserve-surface'), null, '含 fixed 后代的容器不得保暗');
+  assert.equal(wrapper.getAttribute('data-11ze-preserve-surface'), null, '占满视口的大容器不得保暗');
+  assert.equal(hairline.getAttribute('data-11ze-preserve-surface'), null, '过细分割线不得保暗');
+});
+
+test('暗页转亮不启用深色块保暗，纠偏换向后清除此前已标记的深色块', () => {
+  const { STORAGE_KEY } = loadScriptHooks();
+  const nav = createElementStub('nav');
+  nav.__backgroundColor = 'rgb(44, 62, 80)';
+  nav.__rect = { width: 1000, height: 50 };
+  const storage = createStorageStub({ [STORAGE_KEY]: 'true' });
+  const sandbox = loadScriptSandbox({ storage, media: [nav], readyState: 'loading' });
+
+  assert.equal(nav.getAttribute('data-11ze-preserve-surface'), '', 'document-start 兜底亮页时先标保暗');
+  sandbox.document.body.__backgroundColor = 'rgb(18, 18, 18)';
+  sandbox.__domListeners.get('DOMContentLoaded')();
+
+  assert.equal(nav.getAttribute('data-11ze-preserve-surface'), null, '纠偏切到亮向链后须撤掉保暗标记');
+  assert.equal(nav.style.getPropertyValue('filter'), '');
+  assert.equal(nav.style.getPropertyValue('--11ze-original-filter'), '');
+});
+
+test('暗向伽马滤镜 SVG 生命周期：开启挂载定义节点且不参与媒体补偿，关闭后移除', () => {
+  const sandbox = loadScriptSandbox();
+  const html = createElementStub('html');
+  sandbox.document.documentElement = html;
+  sandbox.__menuCommands['切换']();
+
+  const svg = html.children.find((child) => child.id === 'reverse-color-mode-filters');
+  assert.ok(svg, '开启反转时须挂载 SVG 滤镜定义节点');
+  assert.equal(svg.tagName, 'svg');
+  assert.equal(svg.getAttribute('aria-hidden'), 'true');
+  assert.equal(svg.getAttribute('data-11ze-monochrome'), null, '定义节点不得被标为单色');
+  assert.equal(svg.style.getPropertyValue('filter'), '', '定义节点不得写入内联补偿');
+
+  const filterIds = svg.children.map((node) => node.id);
+  assert.deepEqual(filterIds, ['reverse-color-mode-dark-tone', 'reverse-color-mode-dark-tone-inv']);
+  assert.match(sandbox.__styleCalls[0], /#reverse-color-mode-filters\s*\{\s*filter:\s*none\s*!important/);
+
+  sandbox.__menuCommands['切换']();
+  assert.equal(
+    html.children.find((child) => child.id === 'reverse-color-mode-filters'),
+    undefined,
+    '关闭反转后须移除 SVG 滤镜定义节点',
+  );
 });

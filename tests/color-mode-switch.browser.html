@@ -10,6 +10,11 @@
     body.changed #photo { filter: blur(2px) !important; }
     /* 模拟 weekly.tw93.fun 的 .card-cover：媒体自带 filter 过渡 */
     #cover { transition: filter 0.12s ease-out; }
+    #dark-nav { display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: rgb(44, 62, 80); color: #eee; margin: 12px 0; transition: filter 0.12s ease-out; }
+    #dark-nav .active-tab { padding: 4px 10px; background: rgb(26, 36, 47); color: rgb(223, 105, 26); }
+    #dark-nav img { width: 24px; height: 24px; }
+    #dark-fixed-host { width: 240px; height: 48px; background: rgb(30, 30, 30); margin: 8px 0; }
+    #dark-fixed-child { position: fixed; left: -9999px; width: 10px; height: 10px; }
     #screen { padding: 20px; background: white; filter: sepia(1); }
     #result, #fullscreen-result { white-space: pre-wrap; }
   </style>
@@ -27,6 +32,15 @@
   <svg id="icon"><path id="icon-path" fill="white" d="M0 0h50v50H0z"></path></svg>
   <svg id="outer" style="filter: grayscale(1)"><path fill="red" d="M0 0h50v50H0z"></path><svg id="inner" style="filter: inherit"><path fill="blue" d="M0 0h20v20H0z"></path></svg></svg>
   <div id="screen"><video id="video" style="filter: grayscale(0.7)"></video></div>
+  <img id="mono-svg-img" alt="单色 SVG 图标" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJjdXJyZW50Q29sb3IiIGQ9Ik0xMiAyMmM1LjUyMyAwIDEwLTQuNDc3IDEwLTEwYzAtLjQ2My0uNjk0LS41NC0uOTMzLS4xNDNhNi41IDYuNSAwIDEgMS04LjkyNC04LjkyNEMxMi41NCAyLjY5MyAxMi40NjMgMiAxMiAyQzYuNDc3IDIgMiA2LjQ3NyAyIDEyczQuNDc3IDEwIDEwIDEwIi8+PC9zdmc+">
+  <img id="color-svg-img" alt="彩色 SVG 图标" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiM0ZjQ2ZTUiLz48L3N2Zz4=">
+  <img id="mono-png-img" alt="透明底单色位图图标">
+  <img id="color-png-img" alt="透明底彩色位图图标">
+  <nav id="dark-nav">
+    <span class="active-tab">Scripts</span>
+    <img id="nav-logo" alt="导航内图标" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjNGY0NmU1Ii8+PC9zdmc+">
+  </nav>
+  <div id="dark-fixed-host"><div id="dark-fixed-child"></div></div>
   <script>
     'use strict';
     let toggle;
@@ -63,7 +77,26 @@
     }
     const source = document.createElement('script');
     source.src = '../src/color_mode_switch.user.js?verify=' + Date.now();
-    source.onload = () => {
+    function makeIconDataUrl(fill) {
+      const c = document.createElement('canvas');
+      c.width = 32;
+      c.height = 32;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = fill;
+      ctx.fillRect(8, 8, 16, 16);
+      return c.toDataURL('image/png');
+    }
+    const pngReady = Promise.all([
+      ['mono-png-img', '#000'],
+      ['color-png-img', '#0ea5e9'],
+    ].map(([id, fill]) => new Promise((resolve) => {
+      const img = document.getElementById(id);
+      img.onload = resolve;
+      img.onerror = resolve;
+      img.src = makeIconDataUrl(fill);
+    })));
+    source.onload = async () => {
+      await pngReady;
       document.getElementById('run').disabled = false;
       document.getElementById('fullscreen').disabled = false;
       // 无头验证用：#autorun 自动跑媒体那一组
@@ -83,26 +116,54 @@
         // 会创建 0.12s 过渡——首屏从恒等（负片）渐回补偿即闪烁。挂载补偿不得启动
         // 任何过渡，且立即读得完整补偿链。
         const cover = document.getElementById('cover');
+        const darkNav = document.getElementById('dark-nav');
         const coverTransitions = [];
         for (const type of ['transitionrun', 'transitionstart']) {
           cover.addEventListener(type, (event) => coverTransitions.push(event.propertyName));
+          darkNav.addEventListener(type, (event) => coverTransitions.push('nav:' + event.propertyName));
         }
         setMode(true);
         const mounted = getComputedStyle(cover).filter;
-        // 白底页面走暗向链：逆链以 saturate 开头；computed 会按 6 位有效数字序列化
-        check(mounted.startsWith('saturate(1.08') && mounted.includes('hue-rotate(180deg)') && mounted.includes('invert(1)'),
+        // 白底页面走暗向链：逆链以 saturate(1.05...) 开头并带伽马逆滤镜
+        check(mounted.startsWith('saturate(1.05') && mounted.includes('reverse-color-mode-dark-tone-inv') &&
+          mounted.includes('hue-rotate(180deg)') && mounted.includes('invert(1)'),
           '补偿挂载后立即是完整补偿链，不得从恒等渐入', passed);
+        const filterSvg = document.getElementById('reverse-color-mode-filters');
+        check(Boolean(filterSvg) && !filterSvg.hasAttribute('data-11ze-monochrome'),
+          '开启时挂载滤镜定义 SVG 且不标记单色', passed);
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         await new Promise((resolve) => setTimeout(resolve, 30));
         check(coverTransitions.length === 0, '补偿挂载不得创建过渡（首屏闪烁源）', passed);
-        check(getComputedStyle(photo).filter.includes('grayscale(1)') && getComputedStyle(photo).filter.includes('contrast('), '样式表 important 滤镜先于补偿', passed);
+        check(document.getElementById('mono-svg-img').hasAttribute('data-11ze-monochrome') &&
+          getComputedStyle(document.getElementById('mono-svg-img')).filter === 'none',
+          '单色 SVG img 跟随页面变色', passed);
+        check(!document.getElementById('color-svg-img').hasAttribute('data-11ze-monochrome') &&
+          getComputedStyle(document.getElementById('color-svg-img')).filter.includes('reverse-color-mode-dark-tone-inv'),
+          '彩色 SVG img 保留补偿', passed);
+        check(document.getElementById('mono-png-img').hasAttribute('data-11ze-monochrome') &&
+          getComputedStyle(document.getElementById('mono-png-img')).filter === 'none',
+          '透明底单色 PNG img 跟随页面变色', passed);
+        check(!document.getElementById('color-png-img').hasAttribute('data-11ze-monochrome') &&
+          getComputedStyle(document.getElementById('color-png-img')).filter.includes('reverse-color-mode-dark-tone-inv'),
+          '透明底彩色 PNG img 保留补偿', passed);
+        check(darkNav.hasAttribute('data-11ze-preserve-surface') &&
+          getComputedStyle(darkNav).filter.includes('reverse-color-mode-dark-tone-inv'),
+          '亮页深色 nav 保暗', passed);
+        check(!darkNav.querySelector('.active-tab').hasAttribute('data-11ze-preserve-surface'),
+          '嵌套深色激活项不重复保暗', passed);
+        check(getComputedStyle(document.getElementById('nav-logo')).filter === 'none',
+          '保暗 nav 内 img 不三重反转', passed);
+        check(!document.getElementById('dark-fixed-host').hasAttribute('data-11ze-preserve-surface'),
+          '含 fixed 后代的深色容器跳过保暗', passed);
+        check(getComputedStyle(photo).filter.includes('grayscale(1)') &&
+          getComputedStyle(photo).filter.includes('reverse-color-mode-dark-tone-inv'), '样式表 important 滤镜先于补偿', passed);
         check(getComputedStyle(document.getElementById('ignored')).filter === 'none', '逃生舱图片不叠加补偿', passed);
         check(icon.hasAttribute('data-11ze-monochrome') && getComputedStyle(icon).filter === 'none', '单色 SVG 跟随页面变色', passed);
         check(getComputedStyle(document.getElementById('inner')).filter === 'grayscale(1)', '嵌套 SVG 只保留继承的站点滤镜', passed);
         check(getComputedStyle(document.querySelector("[id='11ze-reverse-color-mode-toggle-container'] img")).filter === 'none', '按钮内图片不重复抵消', passed);
         path.setAttribute('fill', 'red');
         await checkEventually(() => !icon.hasAttribute('data-11ze-monochrome') &&
-          getComputedStyle(icon).filter.includes('contrast('), 'SVG 从单色转彩色后自动补偿', passed);
+          getComputedStyle(icon).filter.includes('reverse-color-mode-dark-tone-inv'), 'SVG 从单色转彩色后自动补偿', passed);
         document.body.classList.add('changed');
         await checkEventually(() => getComputedStyle(photo).filter.includes('blur(2px)'),
           '外部 class 更新后重读跨子树滤镜', passed);
@@ -135,6 +196,8 @@
         setMode(false);
         check(getComputedStyle(photo).filter === 'grayscale(1)', '再次启停后恢复样式表原滤镜', passed);
         check(document.querySelectorAll('[data-11ze-monochrome]').length === 0, '关闭后清除 SVG 标记', passed);
+        check(document.querySelectorAll('[data-11ze-preserve-surface]').length === 0, '关闭后清除深色块保暗标记', passed);
+        check(!document.getElementById('reverse-color-mode-filters'), '关闭后移除滤镜定义 SVG', passed);
         check([...document.querySelectorAll('*')].every((element) => !element.style.getPropertyValue('--11ze-original-filter')), '关闭后清除私有滤镜属性', passed);
         path.setAttribute('fill', 'red');
         await new Promise((resolve) => queueMicrotask(resolve));
@@ -169,7 +232,7 @@
         await checkEventually(() => getComputedStyle(video).filter === 'grayscale(0.7)',
           '全屏后代撤掉补偿', passed);
         await document.exitFullscreen();
-        await checkEventually(() => getComputedStyle(video).filter.includes('contrast('),
+        await checkEventually(() => getComputedStyle(video).filter.includes('reverse-color-mode-dark-tone-inv'),
           '退出全屏恢复补偿', passed);
         setMode(false);
         check(video.style.filter === 'grayscale(0.7)' && screen.style.filter === '' &&
