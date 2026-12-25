@@ -37,6 +37,9 @@
   const BORDER_SIDES = [['top', 'Top'], ['right', 'Right'], ['bottom', 'Bottom'], ['left', 'Left']];
   const DOM_CHUNK_SIZE = 256;
   const DOM_FRAME_BUDGET_MS = 12;
+  const LAZY_EAGER_BUDGET = DOM_CHUNK_SIZE;
+  const LAZY_MAX_TARGETS = 512;
+  const LAZY_ROOT_MARGIN = '600px 0px';
   const PRUNE_THROTTLE_MS = 1500;
   const PRUNE_REMOVAL_THRESHOLD = 64;
   const CH_TAB = 9;
@@ -201,27 +204,89 @@
     APCA_LUT[i] = v ** 2.4;
   }
 
+  const LINEAR_TO_SRGB_STEPS = 4096;
+  const LINEAR_TO_SRGB_LUT = new Float32Array(LINEAR_TO_SRGB_STEPS + 1);
+  for (let i = 0; i <= LINEAR_TO_SRGB_STEPS; i++) {
+    const v = i / LINEAR_TO_SRGB_STEPS;
+    LINEAR_TO_SRGB_LUT[i] = 1.055 * (v ** (1 / 2.4)) - 0.055;
+  }
+
+  function createRingCache(limit) {
+    let curr = new Map();
+    let prev = new Map();
+    return {
+      get(key) {
+        const hit = curr.get(key);
+        if (hit !== undefined) return hit;
+        const oldHit = prev.get(key);
+        if (oldHit !== undefined) {
+          curr.set(key, oldHit);
+          return oldHit;
+        }
+        return undefined;
+      },
+      set(key, value) {
+        if (curr.size >= limit) {
+          prev = curr;
+          curr = new Map();
+        }
+        curr.set(key, value);
+        return value;
+      },
+    };
+  }
+
+  const PARSED_COLOR_CACHE = createRingCache(2048);
+  const OKLCH_CACHE = createRingCache(4096);
+  const TRANSFORM_STR_CACHE = createRingCache(4096);
+  const TRANSFORM_RGB_CACHE = createRingCache(4096);
+  const REWRITE_VAL_CACHE = createRingCache(4096);
+  const REWRITE_SHADOW_CACHE = createRingCache(2048);
+  const APCA_CACHE = createRingCache(4096);
+  const ENSURE_APCA_CACHE = createRingCache(2048);
+  const BG_FALLBACK_CACHE = createRingCache(1024);
+  const FG_FALLBACK_CACHE = createRingCache(2048);
+  const BD_FALLBACK_CACHE = createRingCache(1024);
+  const EMPTY_ARRAY = Object.freeze([]);
+  const RGB_INT_KEY_STRIDE = 16777216;
+
   function cacheSet(map, key, value, limit) {
     if (map.size >= limit) map.clear();
     map.set(key, value);
     return value;
   }
 
-  const PARSED_COLOR_CACHE = new Map();
-  const OKLCH_CACHE = new Map();
-  const TRANSFORM_STR_CACHE = new Map();
-  const REWRITE_VAL_CACHE = new Map();
+  function isByteInt(value) {
+    const idx = value | 0;
+    return idx === value && idx >= 0 && idx <= 255;
+  }
+
+  function rgbPairKey(fgRgb, bgRgb) {
+    if (
+      !isByteInt(fgRgb[0]) || !isByteInt(fgRgb[1]) || !isByteInt(fgRgb[2]) ||
+      !isByteInt(bgRgb[0]) || !isByteInt(bgRgb[1]) || !isByteInt(bgRgb[2])
+    ) {
+      return -1;
+    }
+    const fgKey = (fgRgb[0] << 16) | (fgRgb[1] << 8) | fgRgb[2];
+    const bgKey = (bgRgb[0] << 16) | (bgRgb[1] << 8) | bgRgb[2];
+    return fgKey * RGB_INT_KEY_STRIDE + bgKey;
+  }
 
   function srgbToLinear(channel) {
-    const idx = channel | 0;
-    if (idx === channel && idx >= 0 && idx <= 255) return SRGB_TO_LINEAR_LUT[idx];
+    if (isByteInt(channel)) return SRGB_TO_LINEAR_LUT[channel];
     const value = channel / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   }
 
   function linearToSrgb(value) {
     const clamped = clamp01(value);
-    const srgb = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * (clamped ** (1 / 2.4)) - 0.055;
+    if (clamped <= 0.0031308) return Math.round(12.92 * clamped * 255);
+    const scaled = clamped * LINEAR_TO_SRGB_STEPS;
+    const idx = scaled | 0;
+    const srgb = idx >= LINEAR_TO_SRGB_STEPS
+      ? LINEAR_TO_SRGB_LUT[LINEAR_TO_SRGB_STEPS]
+      : LINEAR_TO_SRGB_LUT[idx] + (LINEAR_TO_SRGB_LUT[idx + 1] - LINEAR_TO_SRGB_LUT[idx]) * (scaled - idx);
     return Math.round(clamp01(srgb) * 255);
   }
 
@@ -230,37 +295,52 @@
   }
 
   function apcaY(red, green, blue) {
-    const rIdx = red | 0;
-    const gIdx = green | 0;
-    const bIdx = blue | 0;
-    const lr = rIdx === red && rIdx >= 0 && rIdx <= 255 ? APCA_LUT[rIdx] : (clamp01(red / 255) ** 2.4);
-    const lg = gIdx === green && gIdx >= 0 && gIdx <= 255 ? APCA_LUT[gIdx] : (clamp01(green / 255) ** 2.4);
-    const lb = bIdx === blue && bIdx >= 0 && bIdx <= 255 ? APCA_LUT[bIdx] : (clamp01(blue / 255) ** 2.4);
+    const lr = isByteInt(red) ? APCA_LUT[red] : (clamp01(red / 255) ** 2.4);
+    const lg = isByteInt(green) ? APCA_LUT[green] : (clamp01(green / 255) ** 2.4);
+    const lb = isByteInt(blue) ? APCA_LUT[blue] : (clamp01(blue / 255) ** 2.4);
     const y = 0.2126729 * lr + 0.7151522 * lg + 0.0721750 * lb;
     return y > 0.022 ? y : y + (0.022 - y) ** 1.414;
   }
 
   function apcaContrast(fgRgb, bgRgb) {
+    const pairKey = rgbPairKey(fgRgb, bgRgb);
+    if (pairKey >= 0) {
+      const hit = APCA_CACHE.get(pairKey);
+      if (hit !== undefined) return hit;
+    }
     const yTxt = apcaY(fgRgb[0], fgRgb[1], fgRgb[2]);
     const yBg = apcaY(bgRgb[0], bgRgb[1], bgRgb[2]);
-    if (Math.abs(yBg - yTxt) < 0.0005) return 0;
-    if (yBg > yTxt) {
+    let result;
+    if (Math.abs(yBg - yTxt) < 0.0005) {
+      result = 0;
+    } else if (yBg > yTxt) {
       const sapc = ((yBg ** 0.56) - (yTxt ** 0.57)) * 1.14;
-      return sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
+      result = sapc < 0.1 ? 0 : (sapc - 0.027) * 100;
+    } else {
+      const sapc = ((yBg ** 0.65) - (yTxt ** 0.62)) * 1.14;
+      result = sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
     }
-    const sapc = ((yBg ** 0.65) - (yTxt ** 0.62)) * 1.14;
-    return sapc > -0.1 ? 0 : (sapc + 0.027) * 100;
+    if (pairKey >= 0) APCA_CACHE.set(pairKey, result);
+    return result;
   }
 
   function ensureApcaContrast(fgRgb, bgRgb, minLc) {
+    const pairKey = rgbPairKey(fgRgb, bgRgb);
+    const cacheKey = pairKey >= 0 ? (minLc === 65 ? pairKey : `${pairKey}|${minLc}`) : null;
+    if (cacheKey !== null) {
+      const hit = ENSURE_APCA_CACHE.get(cacheKey);
+      if (hit !== undefined) return [hit[0], hit[1], hit[2]];
+    }
     const bgOklch = rgbToOklchCached(bgRgb[0], bgRgb[1], bgRgb[2]);
     const wantLighter = bgOklch.L < 0.55;
     const current = apcaContrast(fgRgb, bgRgb);
     if (wantLighter ? current <= -minLc : current >= minLc) {
+      if (cacheKey !== null) ENSURE_APCA_CACHE.set(cacheKey, Object.freeze([fgRgb[0], fgRgb[1], fgRgb[2]]));
       return [fgRgb[0], fgRgb[1], fgRgb[2]];
     }
     const { L, C, H } = rgbToOklchCached(fgRgb[0], fgRgb[1], fgRgb[2]);
     const chromaSteps = [C, C * 0.4, 0];
+    let result = wantLighter ? [255, 255, 255] : [0, 0, 0];
     for (let s = 0; s < chromaSteps.length; s++) {
       const testC = chromaSteps[s];
       const extremeRgb = oklchToRgb(wantLighter ? 1 : 0, testC, H);
@@ -283,9 +363,11 @@
           hi = mid;
         }
       }
-      return best;
+      result = best;
+      break;
     }
-    return wantLighter ? [255, 255, 255] : [0, 0, 0];
+    if (cacheKey !== null) ENSURE_APCA_CACHE.set(cacheKey, Object.freeze([result[0], result[1], result[2]]));
+    return result;
   }
 
   function rgbToOklch(red, green, blue) {
@@ -304,14 +386,11 @@
   }
 
   function rgbToOklchCached(red, green, blue) {
-    const ri = red | 0;
-    const gi = green | 0;
-    const bi = blue | 0;
-    if (ri === red && gi === green && bi === blue && ri >= 0 && ri <= 255 && gi >= 0 && gi <= 255 && bi >= 0 && bi <= 255) {
-      const key = (ri << 16) | (gi << 8) | bi;
+    if (isByteInt(red) && isByteInt(green) && isByteInt(blue)) {
+      const key = (red << 16) | (green << 8) | blue;
       const hit = OKLCH_CACHE.get(key);
       if (hit !== undefined) return hit;
-      return cacheSet(OKLCH_CACHE, key, rgbToOklch(ri, gi, bi), 4096);
+      return OKLCH_CACHE.set(key, rgbToOklch(red, green, blue));
     }
     return rgbToOklch(red, green, blue);
   }
@@ -609,15 +688,35 @@
   function parseColorCached(value) {
     if (!value) return null;
     const raw = String(value);
+    const len = raw.length;
+    let start = 0;
+    while (start < len) {
+      const ch = raw.charCodeAt(start);
+      if (ch !== CH_SPACE && ch !== CH_TAB && ch !== 10 && ch !== 13) break;
+      start++;
+    }
+    if (start >= len) return null;
+    const first = raw.charCodeAt(start);
+    if (first !== CH_HASH && !isAsciiAlpha(first)) return null;
+    if (first !== CH_HASH && raw.indexOf('(') === -1) {
+      let end = len;
+      while (end > start) {
+        const ch = raw.charCodeAt(end - 1);
+        if (ch !== CH_SPACE && ch !== CH_TAB && ch !== 10 && ch !== 13) break;
+        end--;
+      }
+      const trimmedLen = end - start;
+      if (trimmedLen < 3 || trimmedLen > 20) return null;
+    }
     const cached = PARSED_COLOR_CACHE.get(raw);
     if (cached !== undefined) return cached;
     const text = raw.trim().toLowerCase();
     const hitLower = text !== raw ? PARSED_COLOR_CACHE.get(text) : undefined;
-    if (hitLower !== undefined) return cacheSet(PARSED_COLOR_CACHE, raw, hitLower, 2048);
+    if (hitLower !== undefined) return PARSED_COLOR_CACHE.set(raw, hitLower);
     const parsed = parseColorSlow(text);
     const result = parsed ? Object.freeze([parsed[0], parsed[1], parsed[2], parsed[3]]) : null;
-    if (text !== raw) cacheSet(PARSED_COLOR_CACHE, text, result, 2048);
-    return cacheSet(PARSED_COLOR_CACHE, raw, result, 2048);
+    if (text !== raw) PARSED_COLOR_CACHE.set(text, result);
+    return PARSED_COLOR_CACHE.set(raw, result);
   }
 
   function parseColorToRgba(value) {
@@ -641,6 +740,24 @@
 
   function transformColor(rgb, alpha, role, target) {
     if (alpha <= 0.001) return [rgb[0], rgb[1], rgb[2], alpha];
+    let rgbKey = -1;
+    if (role !== 'shadow' && isByteInt(rgb[0]) && isByteInt(rgb[1]) && isByteInt(rgb[2])) {
+      const roleCode = role === 'bg' ? 0 : (role === 'fg' ? 1 : (role === 'bd' ? 2 : -1));
+      if (roleCode !== -1) {
+        const lowAlpha = (role === 'bd' && alpha < 0.5) ? 1 : 0;
+        rgbKey = ((target === 'dark' ? 1 : 0) << 27) | (roleCode << 25) | (lowAlpha << 24) | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+        const hit = TRANSFORM_RGB_CACHE.get(rgbKey);
+        if (hit !== undefined) return [hit[0], hit[1], hit[2], alpha];
+      }
+    }
+    const result = computeTransformedColor(rgb, alpha, role, target);
+    if (rgbKey >= 0) {
+      TRANSFORM_RGB_CACHE.set(rgbKey, Object.freeze([result[0], result[1], result[2]]));
+    }
+    return result;
+  }
+
+  function computeTransformedColor(rgb, alpha, role, target) {
     const oklch = rgbToOklchCached(rgb[0], rgb[1], rgb[2]);
     const { L, C, H } = oklch;
 
@@ -709,7 +826,7 @@
     if (cached !== undefined) return cached;
     const parsed = parseColorCached(colorText);
     const out = parsed ? formatRgba(transformColor(parsed, parsed[3], role, target)) : colorText;
-    return cacheSet(TRANSFORM_STR_CACHE, cacheKey, out, 4096);
+    return TRANSFORM_STR_CACHE.set(cacheKey, out);
   }
 
   const BG_PROPS = new Set(['background', 'background-color', 'background-image']);
@@ -955,6 +1072,19 @@
     if (!value) return value;
     const len = value.length;
     if (len <= 12 && NOOP_COLOR_VALUES.has(value.trim().toLowerCase())) return value;
+    const first = value.charCodeAt(0);
+    if (first === CH_HASH && (len === 4 || len === 5 || len === 7 || len === 9) && fastParseHex(value) !== null) {
+      return transformColorString(value, role, target);
+    }
+    if ((first === 114 || first === 82) && len >= 10 && value.charCodeAt(len - 1) === CH_RPAREN && value.indexOf('(', 5) === -1 && value.indexOf(')', 5) === len - 1) {
+      const lowerPrefix = value.slice(0, 5).toLowerCase();
+      if (lowerPrefix === 'rgba(' || lowerPrefix.startsWith('rgb(')) {
+        return transformColorString(value, role, target);
+      }
+    }
+    if ((first === 118 || first === 86) && len >= 7 && value.charCodeAt(len - 1) === CH_RPAREN && value.slice(0, 4).toLowerCase() === 'var(' && findMatchingParen(value, 3) === len - 1) {
+      return rewriteVarFunction(value.slice(4, len - 1), role, target);
+    }
     const useCache = len <= 160;
     const cacheKey = useCache ? `${target}|${role}|${value}` : '';
     if (useCache) {
@@ -1022,7 +1152,30 @@
       i = afterIndex;
     }
     const result = lastCopied === 0 ? value : out + value.slice(lastCopied);
-    return useCache ? cacheSet(REWRITE_VAL_CACHE, cacheKey, result, 4096) : result;
+    return useCache ? REWRITE_VAL_CACHE.set(cacheKey, result) : result;
+  }
+
+  const NON_COLOR_VAR_FN_RE = /^(?:calc|clamp|min|max|translate(?:[xyz]|3d)?|rotate(?:[xyz]|3d)?|scale(?:[xyz]|3d)?|skew[xy]?|matrix(?:3d)?|perspective|cubic-bezier|steps|url|counter|counters|attr|env)\(/i;
+  const COLOR_LITERAL_HINT_RE = /#[0-9a-f]{3,8}\b|(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(/i;
+  const NON_COLOR_UNIT_RE = /(?:px|rem|em|vh|vw|vmin|vmax|ms|fr)\b/i;
+
+  function isPureNonColorFunctionValue(trimmed) {
+    let i = 0;
+    const len = trimmed.length;
+    let sawFn = false;
+    while (i < len) {
+      while (i < len && (trimmed.charCodeAt(i) === CH_SPACE || trimmed.charCodeAt(i) === CH_TAB || trimmed.charCodeAt(i) === 10 || trimmed.charCodeAt(i) === 13)) i++;
+      if (i >= len) break;
+      const slice = trimmed.slice(i);
+      const match = slice.match(NON_COLOR_VAR_FN_RE);
+      if (!match) return false;
+      const openIdx = i + match[0].length - 1;
+      const closeIdx = findMatchingParen(trimmed, openIdx);
+      if (closeIdx === -1) return false;
+      sawFn = true;
+      i = closeIdx + 1;
+    }
+    return sawFn;
   }
 
   function parseBareColorTriple(raw) {
@@ -1037,26 +1190,45 @@
     return null;
   }
 
+  function tryParseCustomColor(trimmed) {
+    const len = trimmed.length;
+    if (len === 0) return null;
+    const first = trimmed.charCodeAt(0);
+    if (first === CH_HASH || isAsciiAlpha(first)) {
+      const parsed = parseColorCached(trimmed);
+      if (parsed) return parsed;
+    }
+    if (((first >= CH_0 && first <= CH_9) || first === CH_DASH) && !NON_COLOR_UNIT_RE.test(trimmed)) {
+      if (trimmed.indexOf(' ') !== -1 || trimmed.indexOf(',') !== -1) {
+        return parseBareColorTriple(trimmed);
+      }
+    }
+    return null;
+  }
+
   function rewriteCustomProperty(name, rawValue, priority, target) {
-    if (!name.startsWith('--') || name.startsWith('--11ze-')) return [];
-    const suffix = priority ? ` !${priority}` : '';
+    if (!name.startsWith('--') || name.startsWith('--11ze-')) return EMPTY_ARRAY;
     const trimmed = rawValue.trim();
-    const parsedDirect = parseColorCached(trimmed) || parseBareColorTriple(trimmed);
-    const results = [];
+    if (!trimmed) return EMPTY_ARRAY;
+    const parsedDirect = tryParseCustomColor(trimmed);
     if (parsedDirect) {
-      for (const role of ['bg', 'fg', 'bd']) {
-        const mapped = formatRgba(transformColor(parsedDirect, parsedDirect[3], role, target));
-        results.push(`${VAR_PREFIX[role]}${name}: ${mapped}${suffix}`);
-      }
-      return results;
+      const suffix = priority ? ` !${priority}` : '';
+      return [
+        `--11ze-bg${name}: ${formatRgba(transformColor(parsedDirect, parsedDirect[3], 'bg', target))}${suffix}`,
+        `--11ze-fg${name}: ${formatRgba(transformColor(parsedDirect, parsedDirect[3], 'fg', target))}${suffix}`,
+        `--11ze-bd${name}: ${formatRgba(transformColor(parsedDirect, parsedDirect[3], 'bd', target))}${suffix}`,
+      ];
     }
-    if (trimmed.includes('var(') || /#[0-9a-f]{3,8}\b|(?:rgb|hsl|oklch|oklab|lab|lch|color)\(/i.test(trimmed)) {
-      for (const role of ['bg', 'fg', 'bd']) {
-        const mapped = rewriteValueColors(trimmed, role, target);
-        if (mapped !== trimmed) results.push(`${VAR_PREFIX[role]}${name}: ${mapped}${suffix}`);
-      }
+    const hasVar = trimmed.includes('var(');
+    if (!hasVar && trimmed.indexOf('#') === -1 && trimmed.indexOf('(') === -1) return EMPTY_ARRAY;
+    if (isPureNonColorFunctionValue(trimmed) && !COLOR_LITERAL_HINT_RE.test(trimmed)) return EMPTY_ARRAY;
+    const suffix = priority ? ` !${priority}` : '';
+    const results = [];
+    for (const role of ['bg', 'fg', 'bd']) {
+      const mapped = rewriteValueColors(trimmed, role, target);
+      if (mapped !== trimmed) results.push(`${VAR_PREFIX[role]}${name}: ${mapped}${suffix}`);
     }
-    return results;
+    return results.length > 0 ? results : EMPTY_ARRAY;
   }
 
   function extractStaticBgFromValue(bgColor, bg) {
@@ -1084,56 +1256,72 @@
 
   const SHADOW_LENGTH_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:px|em|rem|ex|ch|vw|vh|vmin|vmax|cm|mm|in|pt|pc|%)?$|^0$/i;
 
-  function isSharpShadowLayer(layer) {
-    const tokens = splitTopLevelWhitespace(layer);
-    const lengths = [];
-    for (let i = 0; i < tokens.length; i++) {
-      if (SHADOW_LENGTH_RE.test(tokens[i])) lengths.push(tokens[i]);
-    }
-    if (lengths.length < 2) return false;
-    if (lengths.length === 2) return true;
-    return Math.abs(Number.parseFloat(lengths[2])) <= 0.5;
-  }
-
-  function classifySharpShadowColorRole(colorText, target) {
-    const parsed = parseColorCached(colorText);
+  function classifySharpShadowColorRole(parsed, target) {
     if (!parsed || parsed[3] < 0.95) return 'bd';
     const { L } = rgbToOklchCached(parsed[0], parsed[1], parsed[2]);
     if (target === 'dark' ? L >= 0.94 : L <= 0.22) return 'bg';
     return 'bd';
   }
 
-  function rewriteSharpShadowLayer(layer, target) {
+  function rewriteBoxShadowLayer(layer, target) {
     const tokens = splitTopLevelWhitespace(layer);
+    let lengthCount = 0;
+    let blurToken = '';
+    const isLength = new Array(tokens.length);
+    for (let i = 0; i < tokens.length; i++) {
+      const lenTok = SHADOW_LENGTH_RE.test(tokens[i]);
+      isLength[i] = lenTok;
+      if (lenTok) {
+        if (lengthCount === 2) blurToken = tokens[i];
+        lengthCount++;
+      }
+    }
+    const sharp = lengthCount === 2 || (lengthCount > 2 && Math.abs(Number.parseFloat(blurToken)) <= 0.5);
+    if (!sharp) return rewriteValueColors(layer, 'shadow', target);
+
     let changed = false;
-    const out = tokens.map((token) => {
-      if (token.toLowerCase() === 'inset' || SHADOW_LENGTH_RE.test(token)) return token;
+    for (let i = 0; i < tokens.length; i++) {
+      if (isLength[i]) continue;
+      const token = tokens[i];
+      if (token.toLowerCase() === 'inset') continue;
       const parsed = parseColorCached(token);
       if (parsed) {
-        const role = classifySharpShadowColorRole(token, target);
+        const role = classifySharpShadowColorRole(parsed, target);
         const replaced = formatRgba(transformColor(parsed, parsed[3], role, target));
-        if (replaced !== token) changed = true;
-        return replaced;
+        if (replaced !== token) {
+          tokens[i] = replaced;
+          changed = true;
+        }
+        continue;
       }
       const rewritten = rewriteValueColors(token, 'bd', target);
-      if (rewritten !== token) changed = true;
-      return rewritten;
-    });
-    return changed ? out.join(' ') : layer;
+      if (rewritten !== token) {
+        tokens[i] = rewritten;
+        changed = true;
+      }
+    }
+    return changed ? tokens.join(' ') : layer;
   }
 
   function rewriteBoxShadowValue(value, target) {
     if (!value || value.trim().toLowerCase() === 'none') return value;
+    const useCache = value.length <= 240;
+    const cacheKey = useCache ? `${target}|${value}` : '';
+    if (useCache) {
+      const hit = REWRITE_SHADOW_CACHE.get(cacheKey);
+      if (hit !== undefined) return hit;
+    }
     const layers = splitTopLevelCommas(value);
     let changed = false;
-    const out = layers.map((layer) => {
-      const rewritten = isSharpShadowLayer(layer)
-        ? rewriteSharpShadowLayer(layer, target)
-        : rewriteValueColors(layer, 'shadow', target);
-      if (rewritten !== layer) changed = true;
-      return rewritten;
-    });
-    return changed ? out.join(', ') : value;
+    for (let i = 0; i < layers.length; i++) {
+      const rewritten = rewriteBoxShadowLayer(layers[i], target);
+      if (rewritten !== layers[i]) {
+        layers[i] = rewritten;
+        changed = true;
+      }
+    }
+    const result = changed ? layers.join(', ') : value;
+    return useCache ? REWRITE_SHADOW_CACHE.set(cacheKey, result) : result;
   }
 
   function extractStaticColorToken(rawValue) {
@@ -1158,11 +1346,37 @@
     return Boolean(parsedFg && parsedFg[3] >= 0.5 && Math.abs(apcaContrast(parsedFg, keptStaticBg)) >= 55);
   }
 
+  function hasEntryProp(entries, prop) {
+    if (!entries) return false;
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].prop === prop) return true;
+    }
+    return false;
+  }
+
   function rewriteStyleDeclarations(style, target, selectorText) {
     const length = style.length ?? 0;
-    if (length === 0) return [];
-    const entries = [];
-    const seenProps = new Set();
+    if (length === 0) return EMPTY_ARRAY;
+    if (length === 1) {
+      const prop = style[0];
+      if (!prop) return EMPTY_ARRAY;
+      const isCustom = prop.charCodeAt(0) === CH_DASH && prop.charCodeAt(1) === CH_DASH;
+      if (!isCustom && !RELEVANT_PROPS.has(prop)) return EMPTY_ARRAY;
+      if (!isCustom && prop !== 'scrollbar-color' && prop !== 'background' && prop !== 'background-color') {
+        const rawValue = style.getPropertyValue(prop);
+        if (rawValue) {
+          const role = getPropertyRole(prop);
+          if (!role) return EMPTY_ARRAY;
+          const rewritten = prop === 'box-shadow'
+            ? rewriteBoxShadowValue(rawValue, target)
+            : rewriteValueColors(rawValue, role, target);
+          if (rewritten === rawValue) return EMPTY_ARRAY;
+          const priority = style.getPropertyPriority(prop);
+          return [`${prop}: ${rewritten}${priority ? ` !${priority}` : ''}`];
+        }
+      }
+    }
+    let entries = null;
     let pendingShorthands = null;
     let bgColorVal = '';
     let bgVal = '';
@@ -1172,7 +1386,6 @@
       if (!prop) continue;
       const isCustom = prop.charCodeAt(0) === CH_DASH && prop.charCodeAt(1) === CH_DASH;
       if (!isCustom && !RELEVANT_PROPS.has(prop)) continue;
-      seenProps.add(prop);
       const rawValue = style.getPropertyValue(prop);
       if (!rawValue) {
         const shorthands = PENDING_SHORTHAND_MAP.get(prop);
@@ -1184,58 +1397,62 @@
       }
       if (prop === 'background-color') bgColorVal = rawValue;
       else if (prop === 'background') bgVal = rawValue;
+      if (!entries) entries = [];
       entries.push({ prop, rawValue, isCustom });
     }
 
-    if (entries.length === 0 && !pendingShorthands) return [];
+    if (!entries && !pendingShorthands) return EMPTY_ARRAY;
 
     const output = [];
     const hasBgEntry = bgColorVal !== '' || bgVal !== '';
     const isThumbSelector = hasBgEntry ? SCROLLBAR_THUMB_SELECTOR.test(selectorText) : false;
     const keptStaticBg = hasBgEntry && !isThumbSelector ? resolveKeptStaticBg(bgColorVal, bgVal, target) : null;
 
-    for (let i = 0; i < entries.length; i++) {
-      const { prop, rawValue, isCustom } = entries[i];
-      if (isCustom) {
-        if (!prop.startsWith('--11ze-')) {
-          output.push(...rewriteCustomProperty(prop, rawValue, style.getPropertyPriority(prop), target));
+    if (entries) {
+      for (let i = 0; i < entries.length; i++) {
+        const { prop, rawValue, isCustom } = entries[i];
+        if (isCustom) {
+          if (!prop.startsWith('--11ze-')) {
+            const customOut = rewriteCustomProperty(prop, rawValue, style.getPropertyPriority(prop), target);
+            for (let j = 0; j < customOut.length; j++) output.push(customOut[j]);
+          }
+          continue;
         }
-        continue;
-      }
-      if (prop === 'scrollbar-color') {
-        const rewritten = rewriteScrollbarColorValue(rawValue, target);
-        if (rewritten !== rawValue) {
+        if (prop === 'scrollbar-color') {
+          const rewritten = rewriteScrollbarColorValue(rawValue, target);
+          if (rewritten !== rawValue) {
+            const priority = style.getPropertyPriority(prop);
+            output.push(`${prop}: ${rewritten}${priority ? ` !${priority}` : ''}`);
+          }
+          continue;
+        }
+        let role = getPropertyRole(prop);
+        if (!role) continue;
+        if (isThumbSelector && (prop === 'background' || prop === 'background-color')) role = 'fg';
+
+        if (keptStaticBg && role === 'fg' && hasReadableContrastOnKeptBg(rawValue, keptStaticBg)) {
+          const priority = style.getPropertyPriority(prop);
+          output.push(`${prop}: ${rawValue}${priority ? ` !${priority}` : ''}`);
+          continue;
+        }
+        if (keptStaticBg && role === 'bd' && hasReadableBorderOnKeptBg(rawValue, keptStaticBg)) {
+          const priority = style.getPropertyPriority(prop);
+          output.push(`${prop}: ${rawValue}${priority ? ` !${priority}` : ''}`);
+          continue;
+        }
+        const rewritten = prop === 'box-shadow'
+          ? rewriteBoxShadowValue(rawValue, target)
+          : rewriteValueColors(rawValue, role, target);
+        if (rewritten !== rawValue || (keptStaticBg && (prop === 'background' || prop === 'background-color'))) {
           const priority = style.getPropertyPriority(prop);
           output.push(`${prop}: ${rewritten}${priority ? ` !${priority}` : ''}`);
         }
-        continue;
-      }
-      let role = getPropertyRole(prop);
-      if (!role) continue;
-      if (isThumbSelector && (prop === 'background' || prop === 'background-color')) role = 'fg';
-
-      if (keptStaticBg && role === 'fg' && hasReadableContrastOnKeptBg(rawValue, keptStaticBg)) {
-        const priority = style.getPropertyPriority(prop);
-        output.push(`${prop}: ${rawValue}${priority ? ` !${priority}` : ''}`);
-        continue;
-      }
-      if (keptStaticBg && role === 'bd' && hasReadableBorderOnKeptBg(rawValue, keptStaticBg)) {
-        const priority = style.getPropertyPriority(prop);
-        output.push(`${prop}: ${rawValue}${priority ? ` !${priority}` : ''}`);
-        continue;
-      }
-      const rewritten = prop === 'box-shadow'
-        ? rewriteBoxShadowValue(rawValue, target)
-        : rewriteValueColors(rawValue, role, target);
-      if (rewritten !== rawValue || (keptStaticBg && (prop === 'background' || prop === 'background-color'))) {
-        const priority = style.getPropertyPriority(prop);
-        output.push(`${prop}: ${rewritten}${priority ? ` !${priority}` : ''}`);
       }
     }
 
     if (pendingShorthands) {
       for (const shorthand of pendingShorthands) {
-        if (seenProps.has(shorthand)) continue;
+        if (hasEntryProp(entries, shorthand)) continue;
         const rawValue = style.getPropertyValue(shorthand);
         if (!rawValue || !rawValue.includes('var(')) continue;
         let role = getPropertyRole(shorthand);
@@ -1248,18 +1465,37 @@
         }
       }
     }
-    return output;
+    return output.length > 0 ? output : EMPTY_ARRAY;
+  }
+
+  function hasRelevantDeclaration(style) {
+    const length = style.length ?? 0;
+    for (let i = 0; i < length; i++) {
+      const prop = style[i];
+      if (!prop) continue;
+      if ((prop.charCodeAt(0) === CH_DASH && prop.charCodeAt(1) === CH_DASH) || RELEVANT_PROPS.has(prop)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function formatStyleRule(rule, target, onCorsImport) {
-    if (!rule.selectorText || !rule.style) return '';
-    if (isVideoOverlaySelectorText(rule.selectorText)) return '';
-    const decls = rewriteStyleDeclarations(rule.style, target, rule.selectorText);
-    const nested = rule.cssRules?.length ? rewriteStyleSheetRules(rule.cssRules, target, onCorsImport) : '';
+    const style = rule.style;
+    if (!style) return '';
+    const hasNested = Boolean(rule.cssRules?.length);
+    if (!hasNested && !hasRelevantDeclaration(style)) return '';
+    const selectorText = rule.selectorText;
+    if (!selectorText || isVideoOverlaySelectorText(selectorText)) return '';
+    const decls = rewriteStyleDeclarations(style, target, selectorText);
+    const nested = hasNested ? rewriteStyleSheetRules(rule.cssRules, target, onCorsImport) : '';
     if (!decls.length && !nested) return '';
-    const parts = decls.map((d) => `  ${d};`);
-    if (nested) parts.push(nested);
-    return `${rule.selectorText} {\n${parts.join('\n')}\n}`;
+    let body = '';
+    for (let i = 0; i < decls.length; i++) {
+      body += (i === 0 ? '  ' : '\n  ') + decls[i] + ';';
+    }
+    if (nested) body += (body ? '\n' : '') + nested;
+    return `${selectorText} {\n${body}\n}`;
   }
 
   function rewriteStyleSheetRules(cssRules, target, onCorsImport) {
@@ -1521,6 +1757,7 @@
     enabled: readState(localStorage),
     target: 'dark',
     sessionId: 0,
+    styleEpoch: 0,
     suppressObserver: false,
     transitionFreezeDepth: 0,
     transitionFreezeNodes: [],
@@ -1541,11 +1778,14 @@
       shallowNodes: new Set(),
     },
     chunkQueue: null,
+    lazy: { observer: null, deferred: new Set() },
     canvas: { el: null, ctx: null },
     prune: { lastTime: 0, removedCount: 0 },
     sheets: {
       mirrors: new Map(),
       processed: new WeakMap(),
+      rewrittenCache: new WeakMap(),
+      adoptedCached: new Set(),
       observedStyles: new WeakSet(),
       shadows: new Map(),
     },
@@ -1566,6 +1806,7 @@
       patchedMono: new Set(),
       patchedBackdrop: new Set(),
       patchedFallback: new Set(),
+      videoOverlayCache: new WeakMap(),
     },
   };
 
@@ -1650,10 +1891,19 @@
     return element?.id === TOGGLE_CONTAINER_ID || Boolean(element && hasAncestor(element, (node) => node.id === TOGGLE_CONTAINER_ID));
   }
 
+  function getDomParent(node) {
+    return node.parentElement || node.parentNode?.host || null;
+  }
+
   function isVideoOverlayNode(element) {
-    if (!element || typeof element.className !== 'string' || !element.className) return false;
-    if (!VIDEO_OVERLAY_HINT_RE.test(element.className)) return false;
-    return Boolean(element.matches?.(VIDEO_OVERLAY_SELECTOR));
+    if (!element) return false;
+    if (typeof element.className !== 'string' || !element.className) return false;
+    const cls = element.className;
+    if (state.dom.videoOverlayCache.get(element) === cls) return true;
+    if (!VIDEO_OVERLAY_HINT_RE.test(cls)) return false;
+    const hit = Boolean(element.matches?.(VIDEO_OVERLAY_SELECTOR));
+    if (hit) state.dom.videoOverlayCache.set(element, cls);
+    return hit;
   }
 
   function isInsideVideoOverlay(element) {
@@ -1662,6 +1912,25 @@
     }
     return false;
   }
+
+  function classifyAncestry(node, invalidateSvgCache) {
+    let outerSvg = null;
+    let deferred = false;
+    const hasDeferred = state.lazy.deferred.size > 0;
+    for (let cur = node; cur; cur = getDomParent(cur)) {
+      if (cur.id === TOGGLE_CONTAINER_ID || isVideoOverlayNode(cur)) {
+        return { ignored: true, deferred: false, outerSvg: null };
+      }
+      if (hasDeferred && state.lazy.deferred.has(cur)) deferred = true;
+      if (cur.tagName?.toUpperCase() === 'SVG') {
+        if (invalidateSvgCache) state.dom.svgCache.delete(cur);
+        outerSvg = cur;
+      }
+    }
+    return { ignored: false, deferred, outerSvg };
+  }
+
+  const NON_VISUAL_SKIP_TAGS = new Set([...SKIP_TAGS, 'VIDEO', 'IFRAME', 'CANVAS']);
 
   function isOwnStyleNode(node) {
     return node === state.baseStyle || Boolean(node?.hasAttribute?.(MIRROR_ATTR) || node?.hasAttribute?.(FREEZE_ATTR));
@@ -1835,12 +2104,12 @@
     planMonoRemovalIfPatched(element, attrWrites);
   }
 
-  function planBgImageMonochrome(element, cs, target, plan) {
+  function planBgImageMonochrome(element, cs, bgImg, target, plan) {
     if ((element.childElementCount ?? 0) !== 0) {
       planMonoRemovalIfPatched(element, plan.attrWrites);
       return;
     }
-    const bgInfo = extractSingleBgImage(cs.backgroundImage);
+    const bgInfo = extractSingleBgImage(bgImg);
     if (!bgInfo) {
       planMonoRemovalIfPatched(element, plan.attrWrites);
       return;
@@ -2034,26 +2303,39 @@
     entry.appliedPriority = element.style.getPropertyPriority(prop);
   }
 
-  function computeInlineColorSig(element) {
+  function computeInlineColorSig(element, skipNonColorFast) {
     const style = element.style;
     const len = style?.length ?? 0;
-    if (len === 0) return { sig: '', hasVar: false };
+    if (len === 0) return { sig: '', hasVar: false, hasColorProp: false };
     let sig = '';
     let hasVar = false;
+    let hasColorProp = false;
     let pendingShorthands = null;
-    const seenProps = new Set();
+    let seenProps = null;
     for (let i = 0; i < len; i++) {
       const prop = style[i];
       if (!prop) continue;
       const isCustom = prop.charCodeAt(0) === CH_DASH && prop.charCodeAt(1) === CH_DASH;
       if (!isCustom && !RELEVANT_PROPS.has(prop)) continue;
       if (isCustom && prop.startsWith('--11ze-')) continue;
-      seenProps.add(prop);
+      hasColorProp = true;
+      if (pendingShorthands) {
+        if (!seenProps) seenProps = new Set();
+        seenProps.add(prop);
+      }
       const val = style.getPropertyValue(prop);
       if (!val) {
         const shorthands = PENDING_SHORTHAND_MAP.get(prop);
         if (shorthands) {
-          if (!pendingShorthands) pendingShorthands = new Set();
+          if (!pendingShorthands) {
+            pendingShorthands = new Set();
+            seenProps = new Set();
+            for (let k = 0; k < i; k++) {
+              const prevProp = style[k];
+              if (prevProp) seenProps.add(prevProp);
+            }
+          }
+          seenProps.add(prop);
           for (const sh of shorthands) pendingShorthands.add(sh);
         }
         continue;
@@ -2061,16 +2343,27 @@
       if (isCustom || val.includes('var(')) hasVar = true;
       sig += `${prop}:${val}!${style.getPropertyPriority(prop)};`;
     }
+    if (!hasColorProp && skipNonColorFast) {
+      return { sig: '', hasVar: false, hasColorProp: false };
+    }
     if (pendingShorthands) {
       for (const sh of pendingShorthands) {
-        if (seenProps.has(sh)) continue;
+        if (seenProps && seenProps.has(sh)) continue;
         const val = style.getPropertyValue(sh);
         if (!val) continue;
         if (val.includes('var(')) hasVar = true;
         sig += `${sh}:${val}!${style.getPropertyPriority(sh)};`;
       }
     }
-    return { sig, hasVar };
+    return { sig, hasVar, hasColorProp };
+  }
+
+  function finalizeInlineColorSig(element, sig, hasVar) {
+    const prev = state.dom.lastInlineColorSig.get(element);
+    state.dom.lastInlineColorSig.set(element, sig);
+    if (prev === undefined) return { changed: sig !== '', hasVar: sig !== '' && hasVar };
+    if (prev === sig) return { changed: false, hasVar: false };
+    return { changed: true, hasVar };
   }
 
   function hasColorInlineChange(element) {
@@ -2078,19 +2371,19 @@
     const len = style?.length ?? 0;
     const hasBackup = state.dom.inlineBackups.has(element);
     if (len === 0 && !hasBackup) {
-      state.dom.lastInlineColorSig.set(element, '');
-      return { changed: false, hasVar: false };
+      return finalizeInlineColorSig(element, '', false);
     }
-    const styleAttr = element.getAttribute?.('style');
-    if (styleAttr && !INLINE_COLOR_STYLE_RE.test(styleAttr) && !hasBackup) {
-      state.dom.lastInlineColorSig.set(element, '');
-      return { changed: false, hasVar: false };
+    if (len > 24 && !hasBackup) {
+      const styleAttr = element.getAttribute?.('style');
+      if (styleAttr && !INLINE_COLOR_STYLE_RE.test(styleAttr)) {
+        return finalizeInlineColorSig(element, '', false);
+      }
     }
-    const { sig, hasVar } = computeInlineColorSig(element);
-    const prev = state.dom.lastInlineColorSig.get(element);
-    if (prev !== undefined && prev === sig) return { changed: false, hasVar: false };
-    state.dom.lastInlineColorSig.set(element, sig);
-    return { changed: true, hasVar };
+    const { sig, hasVar, hasColorProp } = computeInlineColorSig(element, !hasBackup);
+    if (!hasColorProp && !hasBackup) {
+      return finalizeInlineColorSig(element, '', false);
+    }
+    return finalizeInlineColorSig(element, sig, hasVar);
   }
 
   function restoreInlineBackups() {
@@ -2169,6 +2462,10 @@
     for (const shadowState of state.sheets.shadows.values()) {
       clearMirrorMap(shadowState.mirrors);
     }
+    for (const sheet of state.sheets.adoptedCached) {
+      state.sheets.rewrittenCache.delete(sheet);
+    }
+    state.sheets.adoptedCached.clear();
     state.sheets.processed = new WeakMap();
   }
 
@@ -2259,6 +2556,71 @@
       });
   }
 
+  function getSheetOwnerText(sheet) {
+    const owner = sheet?.ownerNode;
+    return owner?.tagName?.toUpperCase() === 'STYLE' ? (owner.textContent ?? '') : null;
+  }
+
+  function invalidateSheetCache(sheet) {
+    if (!sheet) return;
+    state.sheets.processed.delete(sheet);
+    state.sheets.rewrittenCache.delete(sheet);
+    state.sheets.adoptedCached.delete(sheet);
+  }
+
+  function hasStyleSheetChangesForRoot(targetCtx) {
+    const { root, mirrorMap } = targetCtx;
+    const sheets = [];
+    if (root.styleSheets) sheets.push(...root.styleSheets);
+    if (root.adoptedStyleSheets) sheets.push(...root.adoptedStyleSheets);
+    const activeKeys = new Set();
+    if (root !== document) activeKeys.add(SHADOW_BASE_KEY);
+
+    for (let i = 0; i < sheets.length; i++) {
+      const sheet = sheets[i];
+      if (!sheet || isOwnStyleNode(sheet.ownerNode)) continue;
+      let rules = null;
+      let blocked = false;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        blocked = true;
+      }
+      if (blocked) {
+        if (sheet.href) {
+          activeKeys.add(sheet.href);
+          collectCachedCorsImportKeys(sheet.href, state.target, activeKeys);
+          if (!mirrorMap.has(sheet.href) && !state.cors.failedUrls.has(sheet.href)) return true;
+        }
+        continue;
+      }
+      if (!rules) continue;
+      activeKeys.add(sheet);
+      const cached = state.sheets.rewrittenCache.get(sheet)?.[state.target];
+      if (!cached || cached.ruleCount !== rules.length || cached.ownerText !== getSheetOwnerText(sheet)) return true;
+      if (!cached.empty && !mirrorMap.has(sheet)) return true;
+      for (let j = 0; j < cached.importKeys.length; j++) {
+        const imp = cached.importKeys[j];
+        activeKeys.add(imp);
+        collectCachedCorsImportKeys(imp, state.target, activeKeys);
+        if (!mirrorMap.has(imp) && !state.cors.failedUrls.has(imp)) return true;
+      }
+    }
+    for (const key of mirrorMap.keys()) {
+      if (!activeKeys.has(key)) return true;
+    }
+    return false;
+  }
+
+  function hasAnyStyleSheetChanges() {
+    if (hasStyleSheetChangesForRoot(DOC_ROOT_CTX)) return true;
+    for (const [shadowRoot, shadowState] of state.sheets.shadows) {
+      if (shadowRoot.host?.isConnected === false) return true;
+      if (hasStyleSheetChangesForRoot(shadowState.targetCtx)) return true;
+    }
+    return false;
+  }
+
   function syncStyleSheetsForRoot(targetCtx, observer) {
     const { root, mirrorMap } = targetCtx;
     const sheets = [];
@@ -2296,12 +2658,19 @@
       if (!rules) continue;
       activeKeys.add(sheet);
 
-      const cached = state.sheets.processed.get(sheet);
-      if (cached && cached.target === state.target && cached.ruleCount === rules.length && (mirrorMap.has(sheet) || cached.empty)) {
+      const ownerText = getSheetOwnerText(sheet);
+      const perTarget = state.sheets.rewrittenCache.get(sheet);
+      const cached = perTarget?.[state.target];
+      if (cached && cached.ruleCount === rules.length && cached.ownerText === ownerText) {
+        const mounted = mirrorMap.has(sheet) || cached.empty;
+        if (!mounted && appendMirrorStyle(sheet, cached.css, sheet.ownerNode ?? null, targetCtx)) changed = true;
         for (let j = 0; j < cached.importKeys.length; j++) {
           const imp = cached.importKeys[j];
           activeKeys.add(imp);
           collectCachedCorsImportKeys(imp, state.target, activeKeys);
+          if (!mirrorMap.has(imp)) {
+            fetchCorsStyleSheet(imp, state.sessionId, sheet.ownerNode ?? null, targetCtx);
+          }
         }
         continue;
       }
@@ -2314,6 +2683,16 @@
         fetchCorsStyleSheet(importHref, state.sessionId, sheet.ownerNode ?? null, targetCtx);
       });
       if (appendMirrorStyle(sheet, rewritten, sheet.ownerNode ?? null, targetCtx)) changed = true;
+      const entry = {
+        ruleCount: rules.length,
+        ownerText,
+        css: rewritten,
+        importKeys,
+        empty: !rewritten,
+      };
+      if (perTarget) perTarget[state.target] = entry;
+      else state.sheets.rewrittenCache.set(sheet, { [state.target]: entry });
+      if (!sheet.ownerNode) state.sheets.adoptedCached.add(sheet);
       state.sheets.processed.set(sheet, {
         target: state.target,
         ruleCount: rules.length,
@@ -2342,6 +2721,7 @@
       }
       if (syncStyleSheetsForRoot(shadowState.targetCtx, shadowState.observer)) changed = true;
     }
+    if (changed) state.styleEpoch++;
     return changed;
   }
 
@@ -2478,8 +2858,76 @@
     return (L < 0.3 && alpha < 0.5) || L > 0.75 || (L > 0.50 && C < 0.055);
   }
 
+  function unobserveDeferredNode(el) {
+    if (!state.lazy.deferred.has(el)) return;
+    state.lazy.observer?.unobserve(el);
+    state.lazy.deferred.delete(el);
+  }
+
+  function clearLazyObserver() {
+    state.lazy.observer?.disconnect();
+    state.lazy.observer = null;
+    state.lazy.deferred.clear();
+  }
+
+  function handleLazyIntersections(entries) {
+    if (!state.enabled || !state.baseStyle) return;
+    const revealed = new Set();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (!entry?.isIntersecting) continue;
+      const el = entry.target;
+      unobserveDeferredNode(el);
+      if (el && el.isConnected !== false) revealed.add(el);
+    }
+    if (revealed.size > 0) {
+      scheduleUpdate({ scanSheets: false, scanDom: true, domRoots: revealed, shallowNodes: null, prune: false });
+    }
+  }
+
+  function ensureLazyObserver() {
+    if (state.lazy.observer) return state.lazy.observer;
+    if (typeof IntersectionObserver !== 'function') return null;
+    state.lazy.observer = new IntersectionObserver(handleLazyIntersections, {
+      rootMargin: LAZY_ROOT_MARGIN,
+    });
+    return state.lazy.observer;
+  }
+
+  function deferNodeForViewport(node) {
+    if (state.lazy.deferred.has(node)) return true;
+    const obs = ensureLazyObserver();
+    if (!obs) return false;
+    state.lazy.deferred.add(node);
+    obs.observe(node);
+    return true;
+  }
+
+  function untrackSingleElement(el) {
+    state.dom.inlineBackups.delete(el);
+    state.dom.patchedMono.delete(el);
+    state.dom.patchedBackdrop.delete(el);
+    state.dom.patchedFallback.delete(el);
+    unobserveDeferredNode(el);
+    if (el.shadowRoot) {
+      const shadowState = state.sheets.shadows.get(el.shadowRoot);
+      if (shadowState) detachShadowRoot(el.shadowRoot, shadowState);
+    }
+  }
+
+  function shouldSchedulePrune() {
+    const total = state.dom.inlineBackups.size + state.dom.patchedMono.size + state.dom.patchedBackdrop.size + state.dom.patchedFallback.size + state.sheets.shadows.size + state.lazy.deferred.size;
+    if (total === 0) {
+      state.prune.removedCount = 0;
+      return false;
+    }
+    if (state.prune.removedCount >= PRUNE_REMOVAL_THRESHOLD) return true;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return (now - state.prune.lastTime) >= PRUNE_THROTTLE_MS;
+  }
+
   function pruneDisconnectedEntries() {
-    const total = state.dom.inlineBackups.size + state.dom.patchedMono.size + state.dom.patchedBackdrop.size + state.dom.patchedFallback.size + state.sheets.shadows.size;
+    const total = state.dom.inlineBackups.size + state.dom.patchedMono.size + state.dom.patchedBackdrop.size + state.dom.patchedFallback.size + state.sheets.shadows.size + state.lazy.deferred.size;
     if (total === 0) {
       state.prune.removedCount = 0;
       return;
@@ -2502,16 +2950,19 @@
     for (const el of state.dom.patchedFallback) {
       if (el.isConnected === false) state.dom.patchedFallback.delete(el);
     }
+    for (const el of state.lazy.deferred) {
+      if (el.isConnected === false) unobserveDeferredNode(el);
+    }
     for (const [shadowRoot, shadowState] of state.sheets.shadows) {
       if (shadowRoot.host?.isConnected === false) detachShadowRoot(shadowRoot, shadowState);
     }
   }
 
-  function collectElementsFromRoots(roots) {
+  function collectElementsFromRoots(roots, allowLazy) {
     const startNodes = roots === null
       ? (document.body ? [document.body] : [])
       : [...roots].filter((node) => node && node.isConnected !== false);
-    if (startNodes.length === 0) return [];
+    if (startNodes.length === 0) return { eager: EMPTY_ARRAY, deferred: EMPTY_ARRAY, pendingShadows: EMPTY_ARRAY };
     const rootSet = new Set(startNodes);
     const filteredStarts = [];
     for (let i = 0; i < startNodes.length; i++) {
@@ -2522,10 +2973,14 @@
       const outerSvg = node.parentElement ? findOutermostSvg(node.parentElement, true) : null;
       filteredStarts.push(outerSvg || node);
     }
+    const useLazy = Boolean(allowLazy && typeof IntersectionObserver === 'function');
     const seen = new Set();
     const collected = [];
+    const deferred = [];
+    const pendingShadows = [];
     const stack = [];
     for (let i = filteredStarts.length - 1; i >= 0; i--) stack.push(filteredStarts[i]);
+    let wrapperDrillDepth = 0;
 
     while (stack.length > 0) {
       const node = stack.pop();
@@ -2534,11 +2989,34 @@
       if (SKIP_TAGS.has(upper) || node.id === TOGGLE_CONTAINER_ID) continue;
       if (upper === 'VIDEO' || upper === 'IFRAME' || upper === 'CANVAS') continue;
       if (isVideoOverlayNode(node)) continue;
+
+      if (
+        useLazy &&
+        collected.length >= LAZY_EAGER_BUDGET &&
+        upper !== 'SVG' &&
+        !node.shadowRoot &&
+        (node.childElementCount ?? 0) > 0 &&
+        deferred.length < LAZY_MAX_TARGETS
+      ) {
+        // 先保留单子壳层自身再有限下钻，避免丢弃容器或把整页外壳当唯一观察目标
+        if (node.childElementCount === 1 && wrapperDrillDepth < 4 && collected.length < LAZY_EAGER_BUDGET + 64) {
+          seen.add(node);
+          collected.push(node);
+          wrapperDrillDepth++;
+          stack.push(node.children[0]);
+          continue;
+        }
+        wrapperDrillDepth = 0;
+        seen.add(node);
+        deferred.push(node);
+        continue;
+      }
+
       seen.add(node);
       collected.push(node);
       if (upper === 'SVG') continue;
       if (node.shadowRoot) {
-        attachShadowRoot(node.shadowRoot);
+        if (!state.sheets.shadows.has(node.shadowRoot)) pendingShadows.push(node.shadowRoot);
         const srChildren = node.shadowRoot.children;
         if (srChildren?.length) {
           for (let i = srChildren.length - 1; i >= 0; i--) stack.push(srChildren[i]);
@@ -2549,11 +3027,12 @@
         for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
       }
     }
-    return collected;
+    return { eager: collected, deferred, pendingShadows };
   }
 
   function collectShallowNodes(nodes) {
     const collected = [];
+    const pendingShadows = [];
     const seen = new Set();
     for (const node of nodes) {
       if (!node || node.nodeType !== 1 || node.isConnected === false || seen.has(node)) continue;
@@ -2561,11 +3040,11 @@
       if (SKIP_TAGS.has(upper) || upper === 'VIDEO' || upper === 'IFRAME' || upper === 'CANVAS') continue;
       if (isInsideToggleContainer(node) || isInsideVideoOverlay(node)) continue;
       if (node.parentElement && findOutermostSvg(node.parentElement, false)) continue;
-      if (node.shadowRoot) attachShadowRoot(node.shadowRoot);
+      if (node.shadowRoot && !state.sheets.shadows.has(node.shadowRoot)) pendingShadows.push(node.shadowRoot);
       seen.add(node);
       collected.push(node);
     }
-    return collected;
+    return { nodes: collected, pendingShadows };
   }
 
   function createPatchPlan() {
@@ -2619,18 +3098,28 @@
     }
   }
 
-  function planBgFallback(element, bg, patchedInlineBg, target, plan) {
-    if (patchedInlineBg || !bg || bg[3] < 0.7) return null;
-    const bgOklch = rgbToOklchCached(bg[0], bg[1], bg[2]);
-    const threshold = TARGET_PROFILES[target].wrongBgL;
-    const wrongBg = target === 'light'
-      ? bgOklch.L < threshold && !isVividAccent(bgOklch)
-      : bgOklch.L > threshold && !isVividAccent(bgOklch);
-    if (!wrongBg) return null;
-    const nextRgba = transformColor(bg, bg[3], 'bg', target);
+  function planBgFallback(element, bgRaw, bg, patchedInlineBg, target, plan) {
+    if (patchedInlineBg || !bgRaw || !bg || bg[3] < 0.7) return null;
+    const cacheKey = `${target}|${bgRaw}`;
+    let decision = BG_FALLBACK_CACHE.get(cacheKey);
+    if (decision === undefined) {
+      const bgOklch = rgbToOklchCached(bg[0], bg[1], bg[2]);
+      const threshold = TARGET_PROFILES[target].wrongBgL;
+      const wrongBg = target === 'light'
+        ? bgOklch.L < threshold && !isVividAccent(bgOklch)
+        : bgOklch.L > threshold && !isVividAccent(bgOklch);
+      if (!wrongBg) {
+        decision = false;
+      } else {
+        const nextRgba = transformColor(bg, bg[3], 'bg', target);
+        decision = { nextRgba: Object.freeze(nextRgba), nextCss: formatRgba(nextRgba) };
+      }
+      BG_FALLBACK_CACHE.set(cacheKey, decision);
+    }
+    if (!decision) return null;
     plan.attrWrites.push({ element, attr: FALLBACK_BG_ATTR, value: '', kind: 'fallback' });
-    plan.styleWrites.push({ element, prop: 'background-color', value: formatRgba(nextRgba), priority: 'important' });
-    return nextRgba;
+    plan.styleWrites.push({ element, prop: 'background-color', value: decision.nextCss, priority: 'important' });
+    return decision.nextRgba;
   }
 
   function compositeRgbaOver(fgRgba, bgRgb) {
@@ -2653,7 +3142,7 @@
     }
     const layers = ownCandidate && ownCandidate[3] > 0.01 ? [ownCandidate] : [];
     let baseRgb = null;
-    for (let cur = element.parentElement; cur; cur = cur.parentElement) {
+    for (let cur = getDomParent(element); cur; cur = getDomParent(cur)) {
       const cached = effectiveBgMap.get(cur);
       if (cached) {
         baseRgb = cached;
@@ -2680,42 +3169,77 @@
     return resolved;
   }
 
-  function planFgFallback(element, fg, effectiveBg, backupRecord, plan) {
-    if (!fg || fg[3] < 0.5 || element.hasAttribute?.(FALLBACK_FG_ATTR)) return;
+  function planFgFallback(element, fgRaw, fg, effectiveBg, backupRecord, plan) {
+    if (!fgRaw || !fg || fg[3] < 0.5 || element.hasAttribute?.(FALLBACK_FG_ATTR)) return;
+    if (backupRecord?.has('color')) return;
+    const useCache = isByteInt(effectiveBg[0]) && isByteInt(effectiveBg[1]) && isByteInt(effectiveBg[2]);
+    const cacheKey = useCache ? `${fgRaw}|${(effectiveBg[0] << 16) | (effectiveBg[1] << 8) | effectiveBg[2]}` : '';
+    if (useCache) {
+      const hit = FG_FALLBACK_CACHE.get(cacheKey);
+      if (hit !== undefined) {
+        if (!hit) return;
+        plan.attrWrites.push({ element, attr: FALLBACK_FG_ATTR, value: '', kind: 'fallback' });
+        plan.styleWrites.push({ element, prop: 'color', value: hit, priority: 'important' });
+        return;
+      }
+    }
     const effBgL = rgbToOklchCached(effectiveBg[0], effectiveBg[1], effectiveBg[2]).L;
     const wantLighter = effBgL < 0.55;
     const currentLc = apcaContrast(fg, effectiveBg);
-    if (wantLighter ? currentLc <= -60 : currentLc >= 60) return;
-    if (backupRecord?.has('color')) return;
+    if (wantLighter ? currentLc <= -60 : currentLc >= 60) {
+      if (useCache) FG_FALLBACK_CACHE.set(cacheKey, false);
+      return;
+    }
     const effTarget = wantLighter ? 'dark' : 'light';
     const mapped = transformColor(fg, fg[3], 'fg', effTarget);
     const ensured = ensureApcaContrast(mapped, effectiveBg, 65);
     const nextFg = formatRgba([ensured[0], ensured[1], ensured[2], fg[3]]);
+    if (useCache) FG_FALLBACK_CACHE.set(cacheKey, nextFg);
     plan.attrWrites.push({ element, attr: FALLBACK_FG_ATTR, value: '', kind: 'fallback' });
     plan.styleWrites.push({ element, prop: 'color', value: nextFg, priority: 'important' });
   }
 
+  function resolveBorderFallbackCss(colorRaw, target) {
+    if (!colorRaw) return null;
+    const cacheKey = `${target}|${colorRaw}`;
+    const hit = BD_FALLBACK_CACHE.get(cacheKey);
+    if (hit !== undefined) return hit || null;
+    const parsed = parseColorCached(colorRaw);
+    if (!parsed || parsed[3] <= 0.01 || !isWrongBorderPolarity(parsed, target)) {
+      BD_FALLBACK_CACHE.set(cacheKey, false);
+      return null;
+    }
+    const nextCss = formatRgba(transformColor(parsed, parsed[3], 'bd', target));
+    BD_FALLBACK_CACHE.set(cacheKey, nextCss);
+    return nextCss;
+  }
+
+  function planBorderSide(element, cs, prop, styleKey, widthKey, colorKey, backupRecord, target, plan) {
+    const bStyle = cs[styleKey];
+    if (!bStyle || bStyle === 'none' || bStyle === 'hidden') return false;
+    const bWidth = cs[widthKey];
+    if (!bWidth || bWidth === '0px') return false;
+    if (backupRecord?.has(prop)) return false;
+    const nextCss = resolveBorderFallbackCss(cs[colorKey], target);
+    if (!nextCss) return false;
+    plan.styleWrites.push({ element, prop, value: nextCss, priority: 'important' });
+    return true;
+  }
+
   function planBorderAndOutlineFallback(element, cs, backupRecord, target, plan) {
     let patchedBd = false;
-    for (let s = 0; s < BORDER_SIDES.length; s++) {
-      const side = BORDER_SIDES[s][0];
-      const cap = BORDER_SIDES[s][1];
-      const bStyle = cs[`border${cap}Style`];
-      if (!bStyle || bStyle === 'none' || bStyle === 'hidden') continue;
-      const bWidth = cs[`border${cap}Width`];
-      if (!bWidth || bWidth === '0px') continue;
-      const prop = `border-${side}-color`;
-      if (backupRecord?.has(prop)) continue;
-      const parsedBd = parseColorCached(cs[`border${cap}Color`]);
-      if (!parsedBd || parsedBd[3] <= 0.01 || !isWrongBorderPolarity(parsedBd, target)) continue;
-      plan.styleWrites.push({ element, prop, value: formatRgba(transformColor(parsedBd, parsedBd[3], 'bd', target)), priority: 'important' });
-      patchedBd = true;
+    const borderStyleShort = cs.borderStyle;
+    if (borderStyleShort !== 'none' && borderStyleShort !== 'hidden') {
+      if (planBorderSide(element, cs, 'border-top-color', 'borderTopStyle', 'borderTopWidth', 'borderTopColor', backupRecord, target, plan)) patchedBd = true;
+      if (planBorderSide(element, cs, 'border-right-color', 'borderRightStyle', 'borderRightWidth', 'borderRightColor', backupRecord, target, plan)) patchedBd = true;
+      if (planBorderSide(element, cs, 'border-bottom-color', 'borderBottomStyle', 'borderBottomWidth', 'borderBottomColor', backupRecord, target, plan)) patchedBd = true;
+      if (planBorderSide(element, cs, 'border-left-color', 'borderLeftStyle', 'borderLeftWidth', 'borderLeftColor', backupRecord, target, plan)) patchedBd = true;
     }
-    const hasOutline = cs.outlineStyle && cs.outlineStyle !== 'none' && cs.outlineStyle !== 'hidden' && cs.outlineWidth && cs.outlineWidth !== '0px';
-    if (hasOutline && !backupRecord?.has('outline-color')) {
-      const parsedOut = parseColorCached(cs.outlineColor);
-      if (parsedOut && parsedOut[3] > 0.01 && isWrongBorderPolarity(parsedOut, target)) {
-        plan.styleWrites.push({ element, prop: 'outline-color', value: formatRgba(transformColor(parsedOut, parsedOut[3], 'bd', target)), priority: 'important' });
+    const outlineStyle = cs.outlineStyle;
+    if (outlineStyle && outlineStyle !== 'none' && outlineStyle !== 'hidden' && cs.outlineWidth && cs.outlineWidth !== '0px' && !backupRecord?.has('outline-color')) {
+      const nextOut = resolveBorderFallbackCss(cs.outlineColor, target);
+      if (nextOut) {
+        plan.styleWrites.push({ element, prop: 'outline-color', value: nextOut, priority: 'important' });
         patchedBd = true;
       }
     }
@@ -2724,9 +3248,9 @@
     }
   }
 
-  function planScrollbarFallback(element, cs, backupRecord, target, plan) {
-    if (!cs.scrollbarColor || cs.scrollbarColor === 'auto' || backupRecord?.has('scrollbar-color')) return;
-    const tokens = splitTopLevelWhitespace(cs.scrollbarColor.trim());
+  function planScrollbarFallback(element, scrollColor, backupRecord, target, plan) {
+    if (!scrollColor || scrollColor === 'auto' || backupRecord?.has('scrollbar-color')) return;
+    const tokens = splitTopLevelWhitespace(scrollColor.trim());
     if (tokens.length < 2) return;
     const profile = TARGET_PROFILES[target];
     const thumb = parseColorCached(tokens[0]);
@@ -2742,8 +3266,8 @@
         : rgbToOklchCached(track[0], track[1], track[2]).L > profile.wrongScrollTrackL
     );
     if (!thumbWrong && !trackWrong) return;
-    const nextScroll = rewriteScrollbarColorValue(cs.scrollbarColor, target);
-    if (nextScroll === cs.scrollbarColor) return;
+    const nextScroll = rewriteScrollbarColorValue(scrollColor, target);
+    if (nextScroll === scrollColor) return;
     plan.styleWrites.push({ element, prop: 'scrollbar-color', value: nextScroll, priority: 'important' });
     plan.attrWrites.push({ element, attr: FALLBACK_BD_ATTR, value: '', kind: 'fallback' });
   }
@@ -2754,7 +3278,7 @@
     }
   }
 
-  function planDecorativeBackdropDim(element, cs, plan) {
+  function planDecorativeBackdropDim(element, cs, bgImg, plan) {
     if ((element.childElementCount ?? 0) !== 0) {
       planBackdropRemovalIfPatched(element, plan.attrWrites);
       return;
@@ -2767,7 +3291,7 @@
       planBackdropRemovalIfPatched(element, plan.attrWrites);
       return;
     }
-    if (!cs.backgroundImage || cs.backgroundImage === 'none' || !/\burl\(/i.test(cs.backgroundImage)) {
+    if (!bgImg || bgImg === 'none' || !/\burl\(/i.test(bgImg)) {
       planBackdropRemovalIfPatched(element, plan.attrWrites);
       return;
     }
@@ -2794,24 +3318,27 @@
   function planElementComputedFallbacks(element, patchedInlineBg, target, plan, effectiveBgMap) {
     const cs = getComputedStyle(element);
     const bgRaw = cs.backgroundColor;
-    const bg = (!bgRaw || bgRaw === 'rgba(0, 0, 0, 0)' || bgRaw === 'transparent') ? null : parseColorCached(bgRaw);
-    const fg = parseColorCached(cs.color);
-    const pendingBgRgba = planBgFallback(element, bg, patchedInlineBg, target, plan);
-    if (cs.backgroundImage && cs.backgroundImage !== 'none') {
-      planDecorativeBackdropDim(element, cs, plan);
+    const hasBg = Boolean(bgRaw && bgRaw !== 'rgba(0, 0, 0, 0)' && bgRaw !== 'transparent');
+    const bg = hasBg ? parseColorCached(bgRaw) : null;
+    const pendingBgRgba = hasBg ? planBgFallback(element, bgRaw, bg, patchedInlineBg, target, plan) : null;
+    const fgRaw = cs.color;
+    const fg = parseColorCached(fgRaw);
+    const bgImg = cs.backgroundImage;
+    if (bgImg && bgImg !== 'none') {
+      planDecorativeBackdropDim(element, cs, bgImg, plan);
     } else {
       planBackdropRemovalIfPatched(element, plan.attrWrites);
     }
-    if (!patchedInlineBg && !pendingBgRgba && cs.backgroundImage && cs.backgroundImage !== 'none') {
-      planBgImageMonochrome(element, cs, target, plan);
+    if (!patchedInlineBg && !pendingBgRgba && bgImg && bgImg !== 'none') {
+      planBgImageMonochrome(element, cs, bgImg, target, plan);
     } else {
       planMonoRemovalIfPatched(element, plan.attrWrites);
     }
     const effectiveBg = resolveEffectiveBg(element, bg, pendingBgRgba, target, effectiveBgMap);
     const backupRecord = state.dom.inlineBackups.get(element);
-    planFgFallback(element, fg, effectiveBg, backupRecord, plan);
+    planFgFallback(element, fgRaw, fg, effectiveBg, backupRecord, plan);
     planBorderAndOutlineFallback(element, cs, backupRecord, target, plan);
-    planScrollbarFallback(element, cs, backupRecord, target, plan);
+    planScrollbarFallback(element, cs.scrollbarColor, backupRecord, target, plan);
   }
 
   function collectInlineStyleWrites(elements, startIdx, endIdx, target, patchedInlineBgSet) {
@@ -2828,12 +3355,35 @@
     if (inlinePlan.inlineStyleWrites.length > 0) flushPatchPlan(inlinePlan);
   }
 
-  function patchElementsBatch(elements, startIdx, endIdx, target) {
+  function findAffectedSvgs(batchSvgs, styleWrites) {
+    if (styleWrites.length === 0) return EMPTY_ARRAY;
+    let colorWrittenEls = null;
+    for (let i = 0; i < styleWrites.length; i++) {
+      const prop = styleWrites[i].prop;
+      if (prop === 'color' || prop === 'fill' || prop === 'stroke') {
+        if (!colorWrittenEls) colorWrittenEls = new Set();
+        colorWrittenEls.add(styleWrites[i].element);
+      }
+    }
+    if (!colorWrittenEls) return EMPTY_ARRAY;
+    const affected = [];
+    for (let i = 0; i < batchSvgs.length; i++) {
+      const svg = batchSvgs[i];
+      for (let cur = svg; cur; cur = getDomParent(cur)) {
+        if (colorWrittenEls.has(cur)) {
+          affected.push(svg);
+          break;
+        }
+      }
+    }
+    return affected.length > 0 ? affected : EMPTY_ARRAY;
+  }
+
+  function patchElementsBatch(elements, startIdx, endIdx, target, effectiveBgMap) {
     const patchedInlineBgSet = new Set();
     // 先集中写入内联颜色覆写，避免后续 getComputedStyle 与写入交错触发重算
     collectInlineStyleWrites(elements, startIdx, endIdx, target, patchedInlineBgSet);
 
-    const effectiveBgMap = new Map();
     const readPlan = createPatchPlan();
     const batchSvgs = [];
     for (let i = startIdx; i < endIdx; i++) {
@@ -2854,18 +3404,20 @@
       flushPatchPlan(readPlan);
       return;
     }
+    const affectedSvgs = findAffectedSvgs(batchSvgs, readPlan.styleWrites);
     const runSvgPhase = () => {
       flushPatchPlan(readPlan);
       const svgPlan = createPatchPlan();
-      const invalidateCache = readPlan.styleWrites.length > 0;
+      for (let i = 0; i < affectedSvgs.length; i++) {
+        state.dom.svgCache.delete(affectedSvgs[i]);
+      }
       for (let i = 0; i < batchSvgs.length; i++) {
         const svg = batchSvgs[i];
-        if (invalidateCache) state.dom.svgCache.delete(svg);
         planMonochromeFlag(svg, analyzeSvgMonochrome(svg), target, svgPlan.attrWrites);
       }
       flushPatchPlan(svgPlan);
     };
-    if (readPlan.styleWrites.length > 0) withTransitionsFrozen(runSvgPhase);
+    if (affectedSvgs.length > 0) withTransitionsFrozen(runSvgPhase);
     else runSvgPhase();
   }
 
@@ -2874,12 +3426,16 @@
       state.chunkQueue = null;
       return;
     }
-    const { elements, target } = state.chunkQueue;
+    if (state.chunkQueue.bgMapEpoch !== state.styleEpoch) {
+      state.chunkQueue.effectiveBgMap = new Map();
+      state.chunkQueue.bgMapEpoch = state.styleEpoch;
+    }
+    const { elements, target, effectiveBgMap } = state.chunkQueue;
     const start = typeof performance !== 'undefined' ? performance.now() : 0;
     while (state.chunkQueue.index < elements.length) {
       const startIdx = state.chunkQueue.index;
       const endIdx = Math.min(elements.length, startIdx + DOM_CHUNK_SIZE);
-      patchElementsBatch(elements, startIdx, endIdx, target);
+      patchElementsBatch(elements, startIdx, endIdx, target, effectiveBgMap);
       state.chunkQueue.index = endIdx;
       if (state.chunkQueue.index < elements.length && typeof performance !== 'undefined' && (performance.now() - start) >= DOM_FRAME_BUDGET_MS) {
         if (!document.hidden && state.updateFrameId === null) scheduleRafFlush();
@@ -2892,29 +3448,59 @@
   function syncDomPatcher(roots, shallowNodes) {
     if (!document.body) return;
     let elements;
+    let pendingShadows = EMPTY_ARRAY;
     if (roots === null && shallowNodes && shallowNodes.length > 0) {
-      elements = collectShallowNodes(shallowNodes);
+      const shallowRes = collectShallowNodes(shallowNodes);
+      elements = shallowRes.nodes;
+      pendingShadows = shallowRes.pendingShadows;
     } else if (roots !== null && shallowNodes && shallowNodes.length > 0) {
-      const treeEls = collectElementsFromRoots(roots);
-      const shallowEls = collectShallowNodes(shallowNodes);
+      const { eager: treeEls, deferred, pendingShadows: treeShadows } = collectElementsFromRoots(roots, true);
+      for (let i = 0; i < deferred.length; i++) deferNodeForViewport(deferred[i]);
+      const shallowRes = collectShallowNodes(shallowNodes);
       const seen = new Set(treeEls);
-      for (let i = 0; i < shallowEls.length; i++) {
-        if (!seen.has(shallowEls[i])) treeEls.push(shallowEls[i]);
+      elements = treeEls === EMPTY_ARRAY ? [] : treeEls;
+      for (let i = 0; i < shallowRes.nodes.length; i++) {
+        if (!seen.has(shallowRes.nodes[i])) elements.push(shallowRes.nodes[i]);
       }
-      elements = treeEls;
+      pendingShadows = treeShadows.length > 0
+        ? (shallowRes.pendingShadows.length > 0 ? [...treeShadows, ...shallowRes.pendingShadows] : treeShadows)
+        : shallowRes.pendingShadows;
     } else {
-      elements = collectElementsFromRoots(roots);
+      const { eager, deferred, pendingShadows: treeShadows } = collectElementsFromRoots(roots, true);
+      for (let i = 0; i < deferred.length; i++) deferNodeForViewport(deferred[i]);
+      elements = eager;
+      pendingShadows = treeShadows;
     }
-    if (elements.length === 0) return;
-    if (elements.length <= DOM_CHUNK_SIZE) {
-      patchElementsBatch(elements, 0, elements.length, state.target);
-      return;
+    if (elements.length === 0 && pendingShadows.length === 0) return;
+
+    const runSync = () => {
+      for (let i = 0; i < pendingShadows.length; i++) attachShadowRoot(pendingShadows[i]);
+      if (elements.length === 0) return;
+      const effectiveBgMap = new Map();
+      if (elements.length <= DOM_CHUNK_SIZE) {
+        patchElementsBatch(elements, 0, elements.length, state.target, effectiveBgMap);
+        return;
+      }
+      state.chunkQueue = {
+        elements,
+        index: 0,
+        target: state.target,
+        sessionId: state.sessionId,
+        effectiveBgMap,
+        bgMapEpoch: state.styleEpoch,
+      };
+      processChunkedQueue();
+    };
+    if (pendingShadows.length > 0 && state.transitionFreezeDepth === 0) {
+      withTransitionsFrozen(runSync);
+    } else {
+      runSync();
     }
-    state.chunkQueue = { elements, index: 0, target: state.target, sessionId: state.sessionId };
-    processChunkedQueue();
   }
 
   function clearDomPatches() {
+    clearLazyObserver();
+    state.styleEpoch++;
     restoreInlineBackups();
     withObserverSuppressed(() => {
       for (const el of state.dom.patchedMono) el.removeAttribute(MONO_INVERT_ATTR);
@@ -3022,6 +3608,21 @@
   }
 
   function scanSubtreeForStyles(node, isAdded, batch) {
+    if (typeof node.getElementsByTagName === 'function') {
+      const styles = node.getElementsByTagName('style');
+      for (let i = 0; i < styles.length; i++) {
+        const el = styles[i];
+        if (!isOwnStyleNode(el)) {
+          if (isAdded) observeStyleNode(el, resolveObserverForNode(el));
+          batch.needSheets = true;
+        }
+      }
+      const links = node.getElementsByTagName('link');
+      for (let i = 0; i < links.length; i++) {
+        if (isStylesheetLink(links[i])) batch.needSheets = true;
+      }
+      return;
+    }
     if (!node.querySelectorAll) return;
     const found = node.querySelectorAll('style, link');
     if (!found?.length) return;
@@ -3037,24 +3638,32 @@
     }
   }
 
-  function processChildListMutation(record, target, targetEl, batch) {
+  function processChildListMutation(record, target, targetEl, outerSvg, isDeferred, batch) {
     if (target?.tagName?.toUpperCase() === 'STYLE' && !isOwnStyleNode(target)) {
-      if (target.sheet) state.sheets.processed.delete(target.sheet);
+      invalidateSheetCache(target.sheet);
       batch.needSheets = true;
     }
-    const outerSvg = targetEl ? findOutermostSvg(targetEl, true) : null;
-    if (outerSvg) batch.shallowNodes.add(outerSvg);
+    if (outerSvg && !isDeferred) batch.shallowNodes.add(outerSvg);
 
     const removed = record.removedNodes;
     if (removed?.length) {
       for (let j = 0; j < removed.length; j++) {
         const node = removed[j];
         if (!node?.tagName) continue;
-        batch.needPrune = true;
-        state.prune.removedCount++;
+        // 通过 appendChild/insertBefore 移动节点时会同时产生 removed 与 added，仅清理已脱离文档的节点
+        if (node.isConnected === false) {
+          untrackSingleElement(node);
+          if ((node.childElementCount ?? 0) > 0) {
+            state.prune.removedCount++;
+            if (shouldSchedulePrune()) batch.needPrune = true;
+          }
+        }
         const upper = node.tagName.toUpperCase();
-        if (upper === 'STYLE' || isStylesheetLink(node)) batch.needSheets = true;
-        else scanSubtreeForStyles(node, false, batch);
+        if (upper === 'STYLE' || isStylesheetLink(node)) {
+          batch.needSheets = true;
+        } else if ((node.childElementCount ?? 0) > 0) {
+          scanSubtreeForStyles(node, false, batch);
+        }
       }
     }
     const added = record.addedNodes;
@@ -3074,21 +3683,29 @@
         if (isStylesheetLink(node)) batch.needSheets = true;
         continue;
       }
-      if (outerSvg) continue;
-      if (isOwnStyleNode(node) || isInsideToggleContainer(node) || isInsideVideoOverlay(node)) continue;
-      scanSubtreeForStyles(node, true, batch);
-      batch.mutatedRoots.add(node);
+      if (outerSvg || NON_VISUAL_SKIP_TAGS.has(upper)) continue;
+      if (isOwnStyleNode(node) || node.id === TOGGLE_CONTAINER_ID || isVideoOverlayNode(node)) continue;
+      if ((node.childElementCount ?? 0) > 0) scanSubtreeForStyles(node, true, batch);
+      if (!isDeferred) batch.mutatedRoots.add(node);
     }
   }
 
-  function processAttributeMutation(record, targetEl, batch) {
-    if (!targetEl || isOwnStyleNode(targetEl) || isInsideToggleContainer(targetEl) || isInsideVideoOverlay(targetEl)) return;
+  function processAttributeMutation(record, targetEl, outerSvg, batch) {
+    if (!targetEl || isOwnStyleNode(targetEl)) return;
     const attr = record.attributeName;
+    const upper = targetEl.tagName?.toUpperCase();
+    if (attr === 'src') {
+      if (upper === 'IMG') batch.shallowNodes.add(targetEl);
+      return;
+    }
+    if (NON_VISUAL_SKIP_TAGS.has(upper)) return;
     if (attr === 'style') {
+      if (batch.seenStyleTargets.has(targetEl)) return;
+      batch.seenStyleTargets.add(targetEl);
       const change = hasColorInlineChange(targetEl);
       if (!change.changed) return;
-      const outerSvg = findOutermostSvg(targetEl, true);
       if (outerSvg) {
+        state.dom.svgCache.delete(outerSvg);
         batch.shallowNodes.add(outerSvg);
         return;
       }
@@ -3096,20 +3713,25 @@
       else batch.shallowNodes.add(targetEl);
       return;
     }
-    if (attr === 'src') {
-      if (targetEl.tagName?.toUpperCase() === 'IMG') batch.shallowNodes.add(targetEl);
+    if (attr === 'fill' || attr === 'stroke') {
+      if (outerSvg) batch.shallowNodes.add(outerSvg);
       return;
     }
-    if (attr === 'fill' || attr === 'stroke' || attr === 'color' || attr === 'class') {
-      const outerSvg = findOutermostSvg(targetEl, true);
+    if (attr === 'color' || attr === 'class') {
       if (outerSvg) {
         batch.shallowNodes.add(outerSvg);
         return;
       }
-      batch.shallowNodes.add(targetEl);
+      if (!batch.seenShallowTargets.has(targetEl)) {
+        batch.seenShallowTargets.add(targetEl);
+        batch.shallowNodes.add(targetEl);
+      }
       return;
     }
-    batch.shallowNodes.add(targetEl);
+    if (!batch.seenShallowTargets.has(targetEl)) {
+      batch.seenShallowTargets.add(targetEl);
+      batch.shallowNodes.add(targetEl);
+    }
   }
 
   function handleMutations(records) {
@@ -3122,25 +3744,34 @@
       needPrune: false,
       mutatedRoots: new Set(),
       shallowNodes: new Set(),
+      seenStyleTargets: new Set(),
+      seenShallowTargets: new Set(),
     };
     for (let i = 0; i < records.length; i++) {
       const record = records[i];
       const target = record.target;
       const targetEl = target?.nodeType === 1 ? target : target?.parentElement;
-      if (isOwnStyleNode(target) || isInsideToggleContainer(target) || isInsideVideoOverlay(targetEl)) continue;
-      if (record.type === 'childList') {
-        processChildListMutation(record, target, targetEl, batch);
-      } else if (record.type === 'characterData') {
+      if (isOwnStyleNode(target)) continue;
+      if (record.type === 'characterData') {
         const parent = target?.parentElement;
         if (parent?.tagName?.toUpperCase() === 'STYLE' && !isOwnStyleNode(parent)) {
-          if (parent.sheet) state.sheets.processed.delete(parent.sheet);
+          invalidateSheetCache(parent.sheet);
           batch.needSheets = true;
         }
+        continue;
+      }
+      const invalidateSvg = record.type === 'childList' || record.attributeName === 'fill' || record.attributeName === 'stroke' || record.attributeName === 'color' || record.attributeName === 'class';
+      const ancestry = targetEl ? classifyAncestry(targetEl, invalidateSvg) : { ignored: false, deferred: false, outerSvg: null };
+      if (ancestry.ignored) continue;
+      if (record.type === 'childList') {
+        processChildListMutation(record, target, targetEl, ancestry.outerSvg, ancestry.deferred, batch);
       } else if (record.type === 'attributes') {
-        processAttributeMutation(record, targetEl, batch);
+        if (ancestry.deferred) continue;
+        processAttributeMutation(record, targetEl, ancestry.outerSvg, batch);
       }
     }
     if (batch.needSheets || batch.mutatedRoots.size > 0 || batch.shallowNodes.size > 0 || batch.needPrune) {
+      state.styleEpoch++;
       scheduleUpdate({
         scanSheets: batch.needSheets,
         scanDom: batch.mutatedRoots.size > 0 || batch.shallowNodes.size > 0,
@@ -3153,6 +3784,8 @@
 
   function startObserving() {
     if (state.docObserver) return;
+    state.prune.lastTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    state.prune.removedCount = 0;
     state.docObserver = new MutationObserver(handleMutations);
     state.docObserver.observe(document, DOC_OBSERVER_OPTIONS);
     observeStyleElementsIn(document, state.docObserver);
@@ -3165,6 +3798,7 @@
   }
 
   function stopObserving() {
+    clearLazyObserver();
     if (state.docObserver) {
       state.docObserver.disconnect();
       state.docObserver = null;
@@ -3272,6 +3906,13 @@
     if (!state.enabled || !state.baseStyle) return;
     const { target: detected, hasOpaque } = measureOriginalTargetInfo();
     writeStorage(localStorage, LAST_TARGET_KEY, detected);
+    if (fromWindowLoad && detected === state.target) {
+      if (!hasAnyStyleSheetChanges()) return;
+      withTransitionsFrozen(() => {
+        runPass({ scanSheets: true, scanDom: true, domRoots: null, shallowNodes: null, prune: false });
+      });
+      return;
+    }
     withTransitionsFrozen(() => {
       if (detected !== state.target) {
         state.sessionId++;

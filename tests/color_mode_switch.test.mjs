@@ -2877,3 +2877,887 @@ test('过渡态防双反：含 color/fill transition 的按钮在开启与关闭
   assert.equal(dynSvg.getAttribute('data-11ze-monochrome-invert'), null, '增量 transition 父元素改色后子 currentColor SVG 不应被反色');
   assert.equal(hasFreezeStyle(sandbox.document.head), false, '增量回调返回后不得残留冻结样式');
 });
+
+test('性能与能耗契约：持续运行零空转（叶子节点移除、高频动画、无关元素与属性）', () => {
+  const leafUntracked = createElementStub('span');
+  const leafTracked = createElementStub('span');
+  leafTracked.__backgroundColor = 'rgb(20, 20, 20)';
+  const container = createElementStub('div');
+  const containerChild = createElementStub('span');
+  container.appendChild(containerChild);
+  const animEl = createElementStub('div');
+  animEl.style.setProperty('background-color', '#121212', '');
+  animEl.__backgroundColor = 'rgb(18, 18, 18)';
+  const video = createElementStub('video');
+  const plainDiv = createElementStub('div');
+
+  const scheduled = [];
+  const sandbox = loadScriptSandbox({
+    media: [leafUntracked, leafTracked, container, animEl, video, plainDiv],
+    autoFlushFrames: false,
+  });
+  sandbox.requestAnimationFrame = (cb) => {
+    scheduled.push(cb);
+    return scheduled.length;
+  };
+  sandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  sandbox.__menuCommands['切换']();
+
+  const obs = sandbox.__observers[0];
+  let csReads = 0;
+  let styleAttrGets = 0;
+  const origCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    csReads++;
+    return origCs(el);
+  };
+  const origGetAttr = animEl.getAttribute.bind(animEl);
+  animEl.getAttribute = (name) => {
+    if (name === 'style') styleAttrGets++;
+    return origGetAttr(name);
+  };
+
+  assert.equal(leafTracked.getAttribute('data-11ze-fallback-bg'), '');
+  scheduled.length = 0;
+  csReads = 0;
+
+  // 1. 移除普通叶子节点与已跟踪叶子节点不调度 rAF
+  leafUntracked.remove();
+  leafTracked.remove();
+  obs.callback([
+    { type: 'childList', target: sandbox.document.body, addedNodes: [], removedNodes: [leafUntracked, leafTracked] },
+  ]);
+  assert.equal(scheduled.length, 0, '移除叶子节点不得调度 rAF');
+
+  // 2. 移除带子树容器在未达节流阈值时不立即每帧空转 rAF
+  container.remove();
+  obs.callback([
+    { type: 'childList', target: sandbox.document.body, addedNodes: [], removedNodes: [container] },
+  ]);
+  assert.equal(scheduled.length, 0, '单次移除容器未达节流阈值时不得调度 rAF');
+
+  // 3. 含颜色内联样式元素做高频非颜色 style 动画：零 getAttribute('style')、零 rAF、零 getComputedStyle
+  for (let i = 0; i < 10; i++) {
+    animEl.style.setProperty('transform', `translateX(${i}px)`, '');
+    obs.callback([{ type: 'attributes', attributeName: 'style', target: animEl }]);
+  }
+  assert.equal(styleAttrGets, 0, '高频非颜色 style 动画不得调用 getAttribute("style")');
+  assert.equal(scheduled.length, 0, '高频非颜色 style 动画不得调度 rAF');
+  assert.equal(csReads, 0, '高频非颜色 style 动画不得读取 getComputedStyle');
+
+  // 4. video class 变更、插入 video、非 SVG 元素 fill/stroke 变更均不调度 rAF
+  const addedVideo = createElementStub('video');
+  obs.callback([
+    { type: 'attributes', attributeName: 'class', target: video },
+    { type: 'childList', target: sandbox.document.body, addedNodes: [addedVideo], removedNodes: [] },
+    { type: 'attributes', attributeName: 'fill', target: plainDiv },
+    { type: 'attributes', attributeName: 'stroke', target: plainDiv },
+  ]);
+  assert.equal(scheduled.length, 0, '无关元素与非 SVG fill/stroke 变更不得调度 rAF');
+});
+
+test('性能契约：关→再开复用持久化样式表缓存，characterData 与规则数变化仍失效', () => {
+  let walkCount = 0;
+  const wrapRule = (rule) => {
+    const sel = rule.selectorText;
+    return Object.defineProperty({ ...rule }, 'selectorText', {
+      get: () => { walkCount++; return sel; },
+      enumerable: true,
+    });
+  };
+  const rules = [wrapRule(createRuleStub({ selectorText: '.persist', declarations: { 'background-color': '#121212', color: '#ffffff' } }))];
+  const styleEl = createElementStub('style');
+  const sheet = { ownerNode: styleEl, get cssRules() { return rules; } };
+  styleEl.sheet = sheet;
+
+  const sandbox = loadScriptSandbox({ styleSheets: [sheet] });
+  sandbox.document.head.appendChild(styleEl);
+  sandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+
+  sandbox.__menuCommands['切换']();
+  const walkAfterFirstOpen = walkCount;
+  assert.ok(walkAfterFirstOpen > 0, '首次开启应解析样式表');
+
+  // 关闭再开：未变更样式表不应重新遍历规则
+  sandbox.__menuCommands['切换']();
+  sandbox.__menuCommands['切换']();
+  assert.equal(walkCount, walkAfterFirstOpen, '关→再开应复用持久化样式表缓存，不重遍历规则');
+  const mirrors = sandbox.document.head.querySelectorAll('style[data-11ze-mirror]');
+  assert.ok(mirrors.some((s) => /\.persist\s*\{/.test(s.textContent)), '复用缓存后仍应正确挂载镜像样式表');
+
+  // characterData 变更后必须失效并重解析
+  const textNode = { nodeType: 3, parentElement: styleEl };
+  sandbox.__observers[0].callback([{ type: 'characterData', target: textNode }]);
+  assert.ok(walkCount > walkAfterFirstOpen, 'characterData 变更应失效持久化缓存');
+  const walkAfterCharData = walkCount;
+
+  // 规则数变化后必须失效并重解析
+  rules.push(createRuleStub({ selectorText: '.persist-2', declarations: { color: '#cccccc' } }));
+  sandbox.__observers[0].callback([{ type: 'childList', target: sandbox.document.head, addedNodes: [createElementStub('style')], removedNodes: [] }]);
+  assert.ok(walkCount > walkAfterCharData, '规则数变化应失效持久化缓存');
+  assert.match(sandbox.document.head.querySelectorAll('style[data-11ze-mirror]').map((s) => s.textContent).join('\n'), /\.persist-2\s*\{/);
+});
+
+test('性能契约：跨 Chunk 共享祖先背景、精准触发冻结、borderStyle/backgroundImage/scrollbarColor 少读', () => {
+  // 1. 跨 Chunk 共享祖先有效背景
+  const ancestor = createElementStub('section');
+  ancestor.__backgroundColor = 'rgb(15, 20, 30)';
+  const many = [];
+  for (let i = 0; i < 300; i++) {
+    const child = createElementStub('p');
+    child.__backgroundColor = 'rgba(0, 0, 0, 0)';
+    child.__color = 'rgb(200, 205, 210)';
+    ancestor.appendChild(child);
+    many.push(child);
+  }
+  const scheduled = [];
+  const sandbox = loadScriptSandbox({ media: [ancestor, ...many], autoFlushFrames: false });
+  sandbox.requestAnimationFrame = (cb) => { scheduled.push(cb); return scheduled.length; };
+  sandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+
+  let ancestorCsReads = 0;
+  const origCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    if (el === ancestor) ancestorCsReads++;
+    return origCs(el);
+  };
+  let perfNow = 0;
+  sandbox.performance = { now() { perfNow += 20; return perfNow; } };
+  sandbox.__menuCommands['切换']();
+  while (scheduled.length) scheduled.shift()();
+  assert.equal(ancestorCsReads, 1, `祖先 getComputedStyle 应在跨 chunk 扫描中只读 1 次，实际 ${ancestorCsReads}`);
+
+  // 2. 仅修改背景色或非 SVG 祖先文字色时，不挂载 data-11ze-freeze
+  let freezeMounts = 0;
+  const origAppend = sandbox.document.head.appendChild.bind(sandbox.document.head);
+  sandbox.document.head.appendChild = (node) => {
+    if (node.hasAttribute?.('data-11ze-freeze')) freezeMounts++;
+    return origAppend(node);
+  };
+  const unrelatedCard = createElementStub('div');
+  unrelatedCard.__backgroundColor = 'rgb(20, 24, 32)';
+  unrelatedCard.__color = 'rgb(150, 155, 160)';
+  const unrelatedSvg = createElementStub('svg');
+  const unrelatedPath = createElementStub('path');
+  unrelatedPath.__fill = 'rgb(255, 255, 255)';
+  unrelatedSvg.appendChild(unrelatedPath);
+  sandbox.document.body.appendChild(unrelatedCard);
+  sandbox.document.body.appendChild(unrelatedSvg);
+  sandbox.__observers[0].callback([{
+    type: 'childList',
+    target: sandbox.document.body,
+    addedNodes: [unrelatedCard, unrelatedSvg],
+    removedNodes: [],
+  }]);
+  while (scheduled.length) scheduled.shift()();
+  assert.equal(freezeMounts, 0, '同批未修改任何 SVG 祖先 color 时不应挂载全页冻结样式');
+
+  // 3. borderStyle: 'none' 跳过四边读取；backgroundImage 与 scrollbarColor 各最多读 1 次
+  const getters = { borderSide: 0, bgImage: 0, scrollColor: 0 };
+  const probe = createElementStub('div');
+  probe.__backgroundColor = 'rgb(240, 242, 245)';
+  const prevCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    const base = prevCs(el);
+    if (el !== probe) return base;
+    return new Proxy({ ...base, borderStyle: 'none', scrollbarColor: 'auto', backgroundImage: 'none' }, {
+      get(t, p) {
+        if (typeof p === 'string' && /^border(?:Top|Right|Bottom|Left)(?:Style|Width|Color)$/.test(p)) getters.borderSide++;
+        if (p === 'backgroundImage') getters.bgImage++;
+        if (p === 'scrollbarColor') getters.scrollColor++;
+        return t[p];
+      },
+    });
+  };
+  sandbox.document.body.appendChild(probe);
+  sandbox.__observers[0].callback([{ type: 'childList', target: sandbox.document.body, addedNodes: [probe], removedNodes: [] }]);
+  while (scheduled.length) scheduled.shift()();
+  assert.equal(getters.borderSide, 0, `borderStyle: none 时应跳过四边读取，实际 ${getters.borderSide}`);
+  assert.ok(getters.bgImage <= 1, `backgroundImage 每元素至多读 1 次，实际 ${getters.bgImage}`);
+  assert.ok(getters.scrollColor <= 1, `scrollbarColor 每元素至多读 1 次，实际 ${getters.scrollColor}`);
+});
+
+test('性能契约：SheetRewriter 跳过非颜色自定义属性，且 window.load 同向不重复全页扫描', () => {
+  const { rewriteStyleSheetRules } = loadScriptHooks();
+  const css = rewriteStyleSheetRules([
+    createRuleStub({
+      selectorText: ':root',
+      declarations: {
+        '--space-4': '16px',
+        '--ease': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        '--shift': 'translateX(var(--x))',
+        '--ratio': 'calc(var(--base) * 2)',
+        '--bg': '#121212',
+        '--alias': 'var(--bg)',
+        '--shadow-val': '0 2px 4px var(--sh)',
+      },
+    }),
+  ], 'light');
+
+  assert.doesNotMatch(css, /--11ze-[a-z]+--space-4/);
+  assert.doesNotMatch(css, /--11ze-[a-z]+--ease/);
+  assert.doesNotMatch(css, /--11ze-[a-z]+--shift/);
+  assert.doesNotMatch(css, /--11ze-[a-z]+--ratio/);
+  assert.match(css, /--11ze-bg--bg:/);
+  assert.match(css, /--11ze-bg--alias:/);
+  assert.match(css, /--11ze-bg--shadow-val:/);
+
+  // window.load 复检同向且无新样式表时不重复全页扫描 DOM
+  const item = createElementStub('div');
+  item.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  item.__color = 'rgb(31, 41, 55)';
+  const sandbox = loadScriptSandbox({
+    storage: createStorageStub({ '11ze_color_mode_switch_reverse_color_mode': 'true' }),
+    readyState: 'loading',
+    media: [item],
+  });
+  sandbox.document.documentElement.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  sandbox.document.body.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  sandbox.document.readyState = 'interactive';
+  sandbox.__domListeners.get('DOMContentLoaded')();
+
+  let itemCsReads = 0;
+  const origCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    if (el === item) itemCsReads++;
+    return origCs(el);
+  };
+  sandbox.document.readyState = 'complete';
+  sandbox.__windowListeners.get('load')?.();
+  assert.equal(itemCsReads, 0, `window.load 同向且无新样式表时不应重复扫描已有 DOM 节点，实际 ${itemCsReads}`);
+});
+
+test('性能契约：大页面块级视口惰性扫描（首屏同步、离屏延迟、相交展开、移除与关闭零泄漏）', () => {
+  const sections = [];
+  for (let i = 0; i < 40; i++) {
+    const sec = createElementStub('section');
+    sec.__backgroundColor = 'rgb(20, 24, 30)';
+    for (let j = 0; j < 15; j++) {
+      const child = createElementStub('div');
+      child.__backgroundColor = 'rgb(24, 28, 36)';
+      sec.appendChild(child);
+    }
+    sections.push(sec);
+  }
+
+  let ioCallback = null;
+  let ioDisconnected = false;
+  const ioObserved = new Set();
+  const ioUnobserved = [];
+  const ioOptions = [];
+  class FakeIntersectionObserver {
+    constructor(cb, opts) {
+      ioCallback = cb;
+      ioOptions.push(opts);
+    }
+    observe(el) { ioObserved.add(el); }
+    unobserve(el) { ioObserved.delete(el); ioUnobserved.push(el); }
+    disconnect() { ioDisconnected = true; ioObserved.clear(); }
+  }
+
+  const scheduled = [];
+  const sandbox = loadScriptSandbox({ media: sections, autoFlushFrames: false });
+  sandbox.IntersectionObserver = FakeIntersectionObserver;
+  sandbox.requestAnimationFrame = (cb) => { scheduled.push(cb); return scheduled.length; };
+  sandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+
+  const csCountByEl = new Map();
+  const origCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    csCountByEl.set(el, (csCountByEl.get(el) ?? 0) + 1);
+    return origCs(el);
+  };
+
+  sandbox.__menuCommands['切换']();
+  while (scheduled.length) scheduled.shift()();
+
+  assert.ok(ioCallback, '超出首屏预算时应创建 IntersectionObserver');
+  assert.equal(ioOptions[0]?.rootMargin, '600px 0px');
+  assert.equal(sections[0].getAttribute('data-11ze-fallback-bg'), '', '首屏区块应立即完成改色');
+  assert.equal(sections[0].children[0].getAttribute('data-11ze-fallback-bg'), '', '首屏子节点应立即完成改色');
+  assert.ok(ioObserved.has(sections[35]), '离屏后部 section[35] 应进入 IntersectionObserver');
+  assert.ok(ioObserved.has(sections[39]), '离屏后部 section[39] 应进入 IntersectionObserver');
+  assert.equal(csCountByEl.get(sections[35].children[0]) ?? 0, 0, '离屏 section[35] 子节点不应被读取 getComputedStyle');
+  assert.equal(sections[35].getAttribute('data-11ze-fallback-bg'), null, '离屏 section[35] 不应提前改色');
+
+  // 手动触发 section[35] 进入视口
+  ioCallback([{ target: sections[35], isIntersecting: true }]);
+  while (scheduled.length) scheduled.shift()();
+
+  assert.equal(ioObserved.has(sections[35]), false, '相交展开后应 unobserve section[35]');
+  assert.ok(ioUnobserved.includes(sections[35]));
+  assert.equal(sections[35].getAttribute('data-11ze-fallback-bg'), '', 'section[35] 相交后应完成改色');
+  assert.equal(sections[35].children[0].getAttribute('data-11ze-fallback-bg'), '', 'section[35] 子节点相交后应完成改色');
+  assert.equal(csCountByEl.get(sections[39].children[0]) ?? 0, 0, '未相交 section[39] 子节点仍应为 0 次读取');
+
+  // 移除仍在待观察集合中的 section[38] 自动 unobserve
+  const obs = sandbox.__observers[0];
+  assert.ok(ioObserved.has(sections[38]));
+  sections[38].remove();
+  obs.callback([{ type: 'childList', target: sandbox.document.body, addedNodes: [], removedNodes: [sections[38]] }]);
+  assert.equal(ioObserved.has(sections[38]), false, '被移除的待观察区块应自动 unobserve');
+
+  // 关闭切换：disconnect 且无残留标记
+  sandbox.__menuCommands['切换']();
+  assert.equal(ioDisconnected, true, '关闭切换应调用 IntersectionObserver.disconnect()');
+  assert.equal(sections[0].getAttribute('data-11ze-fallback-bg'), null);
+  assert.equal(sections[35].getAttribute('data-11ze-fallback-bg'), null);
+});
+
+test('性能契约：边框无简写 borderStyle 时惰性读取 Width/Color', () => {
+  const counts = { width: 0, color: 0, otherWidth: 0, otherColor: 0 };
+  const makeBorderStub = (bottomSolid) => {
+    const el = createElementStub('div');
+    el.__backgroundColor = 'rgb(240, 242, 245)';
+    el.__bottomSolid = bottomSolid;
+    return el;
+  };
+  const noneEl = makeBorderStub(false);
+  const bottomOnlyEl = makeBorderStub(true);
+
+  const sandbox = loadScriptSandbox({ media: [noneEl, bottomOnlyEl] });
+  const origCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    const base = origCs(el);
+    if (el !== noneEl && el !== bottomOnlyEl) return base;
+    const raw = {
+      ...base,
+      borderTopStyle: 'none',
+      borderRightStyle: 'none',
+      borderBottomStyle: el.__bottomSolid ? 'solid' : 'none',
+      borderLeftStyle: 'none',
+      borderTopWidth: '0px',
+      borderRightWidth: '0px',
+      borderBottomWidth: el.__bottomSolid ? '1px' : '0px',
+      borderLeftWidth: '0px',
+      borderTopColor: 'rgb(0, 0, 0)',
+      borderRightColor: 'rgb(0, 0, 0)',
+      borderBottomColor: 'rgb(220, 225, 230)',
+      borderLeftColor: 'rgb(0, 0, 0)',
+    };
+    delete raw.borderStyle;
+    return new Proxy(raw, {
+      get(t, p) {
+        if (el === noneEl) {
+          if (typeof p === 'string' && /^border(?:Top|Right|Bottom|Left)Width$/.test(p)) counts.width++;
+          if (typeof p === 'string' && /^border(?:Top|Right|Bottom|Left)Color$/.test(p)) counts.color++;
+        } else {
+          if (typeof p === 'string' && /^border(?:Top|Right|Left)Width$/.test(p)) counts.otherWidth++;
+          if (typeof p === 'string' && /^border(?:Top|Right|Left)Color$/.test(p)) counts.otherColor++;
+        }
+        return t[p];
+      },
+    });
+  };
+  sandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(counts.width, 0, `四边全 none 时不应读取 border*Width，实际 ${counts.width}`);
+  assert.equal(counts.color, 0, `四边全 none 时不应读取 border*Color，实际 ${counts.color}`);
+  assert.equal(counts.otherWidth, 0, `仅底边 solid 时不应读取其他三边 Width，实际 ${counts.otherWidth}`);
+  assert.equal(counts.otherColor, 0, `仅底边 solid 时不应读取其他三边 Color，实际 ${counts.otherColor}`);
+});
+
+test('性能契约：SheetRewriter 对纯布局规则零 selectorText 读取，含颜色规则至多读 1 次', () => {
+  const { rewriteStyleSheetRules } = loadScriptHooks();
+  let layoutSelectorReads = 0;
+  const coloredReads = [];
+
+  const makeRule = (sel, decls, onRead) => {
+    const base = createRuleStub({ selectorText: sel, declarations: decls });
+    return Object.defineProperty(base, 'selectorText', {
+      get: () => { onRead(); return sel; },
+      enumerable: true,
+    });
+  };
+
+  const rules = [];
+  for (let i = 0; i < 50; i++) {
+    rules.push(makeRule(`.layout-${i}`, { display: 'flex', margin: '8px', padding: '12px' }, () => { layoutSelectorReads++; }));
+  }
+  for (let i = 0; i < 5; i++) {
+    coloredReads.push(0);
+    const idx = i;
+    rules.push(makeRule(`.colored-${i}`, { 'background-color': '#121212', color: '#ffffff' }, () => { coloredReads[idx]++; }));
+  }
+
+  const css = rewriteStyleSheetRules(rules, 'light');
+  assert.match(css, /\.colored-0\s*\{/);
+  assert.doesNotMatch(css, /\.layout-0\s*\{/);
+  assert.equal(layoutSelectorReads, 0, `纯布局规则不应读取 selectorText，实际 ${layoutSelectorReads}`);
+  for (let i = 0; i < coloredReads.length; i++) {
+    assert.ok(coloredReads[i] <= 1, `含颜色规则 .colored-${i} 的 selectorText 应最多读 1 次，实际 ${coloredReads[i]}`);
+  }
+});
+
+test('回归 F：SheetRewriter 裁剪与持久化缓存边界（角度单位 HSL、复合值、紧凑多色、纯跨域 @import、关→开更新）', async () => {
+  const flush = () => new Promise((r) => setImmediate(r));
+  const { rewriteStyleSheetRules } = loadScriptHooks();
+
+  // #7: 带角度单位的裸 HSL 三元组
+  const angleCss = rewriteStyleSheetRules([
+    createRuleStub({
+      selectorText: ':root',
+      declarations: {
+        '--bg-deg': '220deg 14% 96%',
+        '--bg-turn': '0.6turn 14% 96%',
+        '--bg-rad': '3.8rad 14% 96%',
+        '--bg-grad': '240grad 14% 96%',
+      },
+    }),
+  ], 'dark');
+  for (const name of ['--bg-deg', '--bg-turn', '--bg-rad', '--bg-grad']) {
+    assert.match(angleCss, new RegExp(`--11ze-bg${name}:`), `${name} 应生成背景分身`);
+    assert.match(angleCss, new RegExp(`--11ze-fg${name}:`), `${name} 应生成前景分身`);
+    assert.match(angleCss, new RegExp(`--11ze-bd${name}:`), `${name} 应生成边框分身`);
+  }
+
+  // #8: url()/calc() 开头的复合颜色值（含 var() 与 rgba()/hsla()）
+  const compoundCss = rewriteStyleSheetRules([
+    createRuleStub({
+      selectorText: ':root',
+      declarations: {
+        '--hero-bg': 'url(/noise.png), var(--surface)',
+        '--card-border': 'calc(var(--bw) * 1px) solid var(--line)',
+        '--shadow-calc': 'calc(var(--dx) * 1px) 0 4px rgba(255, 255, 255, 0.8)',
+      },
+    }),
+  ], 'dark');
+  assert.match(compoundCss, /--11ze-bg--hero-bg:\s*url\(\/noise\.png\),\s*var\(--11ze-bg--surface/);
+  assert.match(compoundCss, /--11ze-bd--card-border:\s*calc\(var\(--bw\) \* 1px\) solid var\(--11ze-bd--line/);
+  assert.match(compoundCss, /--11ze-bg--shadow-calc:\s*calc\(var\(--dx\) \* 1px\) 0 4px rgba\(16, 16, 16, 0\.8\)/);
+
+  // #9: <=9 字符紧凑多色值
+  const compactCss = rewriteStyleSheetRules([
+    createRuleStub({
+      selectorText: ':root',
+      declarations: {
+        '--grad-stops': '#fff,#eee',
+        '--pair-named': '#fff,red',
+        '--pair-nl': '#fff\n#eee',
+      },
+    }),
+  ], 'dark');
+  assert.match(compactCss, /--11ze-bg--grad-stops:\s*rgb\(16, 16, 16\),rgb\(/);
+  assert.match(compactCss, /--11ze-bg--pair-named:\s*rgb\(16, 16, 16\),/);
+  assert.match(compactCss, /--11ze-bg--pair-nl:\s*rgb\(16, 16, 16\)\nrgb\(/);
+
+  // #4: 纯跨域 @import 样式表关→再开后仍重新挂载镜像
+  const styleOwner = createElementStub('style');
+  const wrapperSheet = {
+    ownerNode: styleOwner,
+    cssRules: [{
+      type: 3,
+      href: 'https://cdn.example.com/theme.css',
+      media: { mediaText: '' },
+      styleSheet: {
+        href: 'https://cdn.example.com/theme.css',
+        get cssRules() { throw new Error('SecurityError'); },
+      },
+    }],
+  };
+  styleOwner.sheet = wrapperSheet;
+  const corsSandbox = loadScriptSandbox({
+    styleSheets: [wrapperSheet],
+    fetchImpl: async () => ({ ok: true, text: async () => '.cdn-card { background-color: #ffffff; }' }),
+  });
+  corsSandbox.CSSStyleSheet = class {
+    replaceSync() {
+      this.cssRules = [createRuleStub({ selectorText: '.cdn-card', declarations: { 'background-color': '#ffffff' } })];
+    }
+  };
+  corsSandbox.document.head.appendChild(styleOwner);
+  corsSandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  const readMirrors = (sb) => sb.document.head.querySelectorAll('style[data-11ze-mirror]').map((s) => s.textContent);
+  corsSandbox.__menuCommands['切换']();
+  await flush();
+  assert.match(readMirrors(corsSandbox).join('\n'), /\.cdn-card\s*\{/);
+  corsSandbox.__menuCommands['切换']();
+  corsSandbox.__menuCommands['切换']();
+  await flush();
+  assert.match(readMirrors(corsSandbox).join('\n'), /\.cdn-card\s*\{/, '纯跨域 @import 关→再开后应重新挂载镜像');
+
+  // #5: 关闭期间 adoptedStyleSheets 与 <style> 同规则数变更颜色，再开应反映新颜色
+  let adoptedBg = '#ffffff';
+  const adoptedSheet = {
+    get cssRules() {
+      return [createRuleStub({ selectorText: '.adopted-btn', declarations: { 'background-color': adoptedBg } })];
+    },
+  };
+  let inlineStyleBg = '#ffffff';
+  const inlineStyleEl = createElementStub('style');
+  inlineStyleEl.textContent = '.inline-btn { background-color: #ffffff; }';
+  const inlineSheet = {
+    ownerNode: inlineStyleEl,
+    get cssRules() {
+      return [createRuleStub({ selectorText: '.inline-btn', declarations: { 'background-color': inlineStyleBg } })];
+    },
+  };
+  inlineStyleEl.sheet = inlineSheet;
+  const updateSandbox = loadScriptSandbox({
+    styleSheets: [inlineSheet],
+    adoptedStyleSheets: [adoptedSheet],
+  });
+  updateSandbox.document.head.appendChild(inlineStyleEl);
+  updateSandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  updateSandbox.__menuCommands['切换']();
+  assert.match(readMirrors(updateSandbox).join('\n'), /\.adopted-btn\s*\{\s*background-color:\s*rgb\(16, 16, 16\)/);
+  assert.match(readMirrors(updateSandbox).join('\n'), /\.inline-btn\s*\{\s*background-color:\s*rgb\(16, 16, 16\)/);
+
+  updateSandbox.__menuCommands['切换']();
+  adoptedBg = '#2563eb';
+  inlineStyleBg = '#2563eb';
+  inlineStyleEl.textContent = '.inline-btn { background-color: #2563eb; }';
+  updateSandbox.__menuCommands['切换']();
+  const reopenedCss = readMirrors(updateSandbox).join('\n');
+  assert.match(reopenedCss, /\.adopted-btn\s*\{\s*background-color:\s*rgb\(37, 99, 235\)/, 'adoptedStyleSheets 同规则数变更再开应生效');
+  assert.match(reopenedCss, /\.inline-btn\s*\{\s*background-color:\s*rgb\(37, 99, 235\)/, '<style> 同规则数文本变更再开应生效');
+});
+
+test('回归 G：视口惰性扫描、Shadow DOM 与跨帧有效背景边界', () => {
+  const makeFakeIO = () => {
+    const state = { cb: null, observed: new Set() };
+    class FakeIO {
+      constructor(cb) { state.cb = cb; }
+      observe(el) { state.observed.add(el); }
+      unobserve(el) { state.observed.delete(el); }
+      disconnect() { state.observed.clear(); }
+    }
+    return { state, FakeIO };
+  };
+
+  // #1: 单子容器下钻不得丢弃节点（main、button>svg、p>a）
+  const header = createElementStub('header');
+  for (let i = 0; i < 260; i++) header.appendChild(createElementStub('span'));
+  const main = createElementStub('main');
+  main.__backgroundColor = 'rgb(20, 24, 30)';
+  const list = createElementStub('div');
+  list.__backgroundColor = 'rgb(20, 24, 30)';
+  list.appendChild(createElementStub('div'));
+  list.appendChild(createElementStub('div'));
+  main.appendChild(list);
+  const iconBtn = createElementStub('button');
+  iconBtn.__backgroundColor = 'rgb(22, 27, 34)';
+  iconBtn.__color = 'rgb(255, 255, 255)';
+  const btnSvg = createElementStub('svg');
+  const btnPath = createElementStub('path');
+  btnPath.__fill = 'currentColor';
+  btnSvg.appendChild(btnPath);
+  iconBtn.appendChild(btnSvg);
+  const para = createElementStub('p');
+  para.__backgroundColor = 'rgb(22, 27, 34)';
+  para.__color = 'rgb(230, 237, 243)';
+  para.appendChild(createElementStub('a'));
+
+  const io1 = makeFakeIO();
+  const s1 = loadScriptSandbox({ media: [header, main, iconBtn, para] });
+  s1.IntersectionObserver = io1.FakeIO;
+  const origCs1 = s1.getComputedStyle;
+  s1.getComputedStyle = (el) => {
+    const res = origCs1(el);
+    if (el === btnPath) res.fill = iconBtn.style.getPropertyValue('color') || iconBtn.__color;
+    return res;
+  };
+  s1.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  s1.__menuCommands['切换']();
+  if (io1.state.observed.size > 0) {
+    io1.state.cb([...io1.state.observed].map((target) => ({ target, isIntersecting: true })));
+    s1.__flushFrames();
+  }
+  assert.equal(main.getAttribute('data-11ze-fallback-bg'), '', 'main 单子容器不得被丢弃');
+  assert.equal(iconBtn.getAttribute('data-11ze-fallback-bg'), '', 'button>svg 不得被丢弃');
+  assert.equal(btnSvg.getAttribute('data-11ze-monochrome-invert'), null, 'button 改暗字后子 currentColor SVG 不得反色');
+  assert.equal(para.getAttribute('data-11ze-fallback-bg'), '', 'p>a 不得被丢弃');
+
+  // #3: 离屏延迟区块内动态插入节点不得按未改色背景锁死错误前景色
+  const filler = [];
+  for (let i = 0; i < 260; i++) filler.push(createElementStub('div'));
+  const deferredSec = createElementStub('section');
+  deferredSec.__backgroundColor = 'rgb(20, 24, 30)';
+  deferredSec.appendChild(createElementStub('span'));
+  deferredSec.appendChild(createElementStub('span'));
+  const io2 = makeFakeIO();
+  const s2 = loadScriptSandbox({ media: [...filler, deferredSec] });
+  s2.IntersectionObserver = io2.FakeIO;
+  s2.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  s2.__menuCommands['切换']();
+  assert.ok(io2.state.observed.has(deferredSec));
+  const dynamicP = createElementStub('p');
+  dynamicP.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  dynamicP.__color = 'rgb(20, 23, 26)';
+  deferredSec.appendChild(dynamicP);
+  s2.__observers[0].callback([{ type: 'childList', target: deferredSec, addedNodes: [dynamicP], removedNodes: [] }]);
+  io2.state.cb([{ target: deferredSec, isIntersecting: true }]);
+  s2.__flushFrames();
+  assert.equal(deferredSec.getAttribute('data-11ze-fallback-bg'), '', '延迟区块相交展开后应完成背景改色');
+  assert.equal(dynamicP.style.getPropertyValue('color'), '', '延迟区块展开后深字配纸白底不应被锁成浅灰字');
+  assert.equal(dynamicP.getAttribute('data-11ze-fallback-fg'), null);
+
+  // #10: findAffectedSvgs 跨越 ShadowRoot 宿主边界触发冻结与防双反
+  const s3 = loadScriptSandbox();
+  s3.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  const host = createElementStub('icon-button');
+  host.__backgroundColor = 'rgb(20, 24, 30)';
+  host.__color = 'rgb(255, 255, 255)';
+  let freezeInShadow = 0;
+  const shadowRoot = {
+    nodeType: 11,
+    host,
+    styleSheets: [],
+    adoptedStyleSheets: [],
+    children: [],
+    appendChild(c) {
+      if (c.hasAttribute?.('data-11ze-freeze')) freezeInShadow++;
+      this.children.push(c);
+      c.parentElement = null;
+      c.parentNode = this;
+      c.isConnected = true;
+    },
+    querySelectorAll() { return []; },
+  };
+  const shSvg = createElementStub('svg');
+  const shPath = createElementStub('path');
+  shPath.__fill = 'currentColor';
+  shSvg.appendChild(shPath);
+  shadowRoot.appendChild(shSvg);
+  host.shadowRoot = shadowRoot;
+  const origCs3 = s3.getComputedStyle;
+  s3.getComputedStyle = (el) => {
+    const res = origCs3(el);
+    if (el === shPath) {
+      const frozen = shadowRoot.children.some((c) => c.hasAttribute?.('data-11ze-freeze'));
+      res.fill = frozen ? (host.style.getPropertyValue('color') || host.__color) : host.__color;
+    }
+    return res;
+  };
+  s3.__menuCommands['切换']();
+  s3.document.body.appendChild(host);
+  s3.__observers[0].callback([{ type: 'childList', target: s3.document.body, addedNodes: [host], removedNodes: [] }]);
+  assert.ok(freezeInShadow >= 1, 'host 改写 color 时应在 shadowRoot 挂载过渡冻结');
+  assert.equal(shSvg.getAttribute('data-11ze-monochrome-invert'), null, 'Shadow DOM 内 currentColor SVG 不得双反');
+
+  // #11: 离屏延迟区块内的 Shadow Host 相交展开时冻结过渡后再挂载镜像样式表
+  const filler4 = [];
+  for (let i = 0; i < 260; i++) filler4.push(createElementStub('div'));
+  const defSec4 = createElementStub('section');
+  const host4 = createElementStub('my-widget');
+  const shStyle4 = createElementStub('style');
+  const shSheet4 = { ownerNode: shStyle4, cssRules: [createRuleStub({ selectorText: '.btn', declarations: { color: '#111111' } })] };
+  let mirrorFrozen4 = null;
+  const sr4 = {
+    nodeType: 11,
+    host: host4,
+    styleSheets: [shSheet4],
+    adoptedStyleSheets: [],
+    children: [shStyle4],
+    appendChild(c) {
+      if (c.hasAttribute?.('data-11ze-mirror')) {
+        mirrorFrozen4 = this.children.some((x) => x.hasAttribute?.('data-11ze-freeze'));
+      }
+      this.children.push(c);
+      c.parentElement = null;
+      c.parentNode = this;
+      c.isConnected = true;
+    },
+    querySelectorAll() { return [shStyle4]; },
+  };
+  shStyle4.parentNode = sr4;
+  shStyle4.after = (n) => sr4.appendChild(n);
+  const shBtn4 = createElementStub('button');
+  sr4.appendChild(shBtn4);
+  host4.shadowRoot = sr4;
+  defSec4.appendChild(host4);
+  defSec4.appendChild(createElementStub('span'));
+  const io4 = makeFakeIO();
+  const s4 = loadScriptSandbox({ media: [...filler4, defSec4] });
+  s4.IntersectionObserver = io4.FakeIO;
+  const origCs4 = s4.getComputedStyle;
+  s4.getComputedStyle = (el) => {
+    const res = origCs4(el);
+    if (el === shBtn4) res.color = mirrorFrozen4 ? 'rgb(238, 241, 244)' : 'rgb(17, 17, 17)';
+    return res;
+  };
+  s4.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  s4.__menuCommands['切换']();
+  const s4ObsAfterOpen = io4.state.observed.has(defSec4);
+  if (s4ObsAfterOpen) {
+    io4.state.cb([{ target: defSec4, isIntersecting: true }]);
+    s4.__flushFrames();
+  }
+  assert.equal(s4ObsAfterOpen, true, 'defSec4 应进入延迟观察队列');
+  assert.equal(mirrorFrozen4, true, '延迟区块 ShadowRoot 首次挂载镜像样式表时应冻结过渡');
+  assert.equal(shBtn4.getAttribute('data-11ze-fallback-fg'), null, '冻结下镜像生效的按钮不应误触发前景兜底');
+
+  // #12: 跨 rAF 分片期间祖先背景变更应失效旧 effectiveBgMap
+  const panel = createElementStub('section');
+  panel.__backgroundColor = 'rgb(255, 255, 255)';
+  const items = [];
+  for (let i = 0; i < 300; i++) {
+    const p = createElementStub('p');
+    p.__backgroundColor = 'rgba(0, 0, 0, 0)';
+    p.__color = 'rgb(20, 23, 26)';
+    panel.appendChild(p);
+    items.push(p);
+  }
+  const scheduled = [];
+  const s5 = loadScriptSandbox({ media: [panel], autoFlushFrames: false });
+  s5.requestAnimationFrame = (cb) => { scheduled.push(cb); return scheduled.length; };
+  let perfNow = 0;
+  s5.performance = { now() { perfNow += 20; return perfNow; } };
+  s5.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  s5.__menuCommands['切换']();
+  panel.__backgroundColor = 'rgb(20, 75, 180)';
+  for (const p of items) p.__color = 'rgb(255, 255, 255)';
+  s5.__observers[0].callback([{ type: 'attributes', attributeName: 'class', target: panel }]);
+  while (scheduled.length) scheduled.shift()();
+  assert.equal(items[280].style.getPropertyValue('color'), '', 'Chunk 2 应在深蓝底上保留高对比白字');
+  assert.equal(items[280].getAttribute('data-11ze-fallback-fg'), null);
+});
+
+test('回归 H：MutationObserver、Prune 与 window.load 边界', () => {
+  // #2: 移动节点保留备份与标记，关闭后零残留还原
+  const listA = createElementStub('div');
+  const listB = createElementStub('div');
+  const card = createElementStub('div');
+  card.style.setProperty('background-color', '#ffffff', '');
+  card.__color = 'rgb(17, 17, 17)';
+  listA.appendChild(card);
+  const s1 = loadScriptSandbox({ media: [listA, listB] });
+  s1.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  s1.__menuCommands['切换']();
+  assert.equal(card.getAttribute('data-11ze-fallback-fg'), '');
+  listB.appendChild(card);
+  s1.__observers[0].callback([
+    { type: 'childList', target: listA, removedNodes: [card], addedNodes: [] },
+    { type: 'childList', target: listB, removedNodes: [], addedNodes: [card] },
+  ]);
+  s1.__menuCommands['切换']();
+  assert.equal(card.style.getPropertyValue('background-color'), '#ffffff', '移动节点关闭后应还原内联背景');
+  assert.equal(card.style.getPropertyValue('color'), '', '移动节点关闭后应还原兜底前景');
+  assert.equal(card.getAttribute('data-11ze-fallback-fg'), null);
+
+  // #13: SVG 子元素 style.fill 改为彩色时失效 svgCache 并撤回反色
+  const svg = createElementStub('svg');
+  const path = createElementStub('path');
+  path.style.setProperty('fill', 'rgb(0, 0, 0)', '');
+  svg.appendChild(path);
+  const s2 = loadScriptSandbox({ media: [svg] });
+  const origCs2 = s2.getComputedStyle;
+  s2.getComputedStyle = (el) => {
+    const res = origCs2(el);
+    if (el === path) res.fill = path.style.getPropertyValue('fill');
+    return res;
+  };
+  s2.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  s2.__menuCommands['切换']();
+  assert.equal(svg.getAttribute('data-11ze-monochrome-invert'), '');
+  path.style.setProperty('fill', 'rgb(255, 0, 0)', '');
+  s2.__observers[0].callback([{ type: 'attributes', attributeName: 'style', target: path }]);
+  assert.equal(svg.getAttribute('data-11ze-monochrome-invert'), null, 'SVG 子元素 style 变彩色后应撤回反色');
+
+  // #14: 移除叶子 Shadow Host 立即断开观察器；超过节流时间后首次移除容器立即 prune
+  const makeHost = () => {
+    const host = createElementStub('my-card');
+    host.shadowRoot = {
+      nodeType: 11,
+      host,
+      children: [],
+      styleSheets: [],
+      adoptedStyleSheets: [],
+      appendChild(c) { this.children.push(c); c.parentNode = this; },
+      querySelectorAll() { return []; },
+    };
+    return host;
+  };
+  const leafHost = makeHost();
+  const modal = createElementStub('div');
+  const modalHost = makeHost();
+  modal.appendChild(modalHost);
+  const s3 = loadScriptSandbox({ media: [leafHost, modal] });
+  let now = 5000;
+  s3.performance = { now: () => now };
+  s3.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  s3.__menuCommands['切换']();
+  const leafObs = s3.__observers.find((o) => o.observedCalls.some((c) => c.target === leafHost.shadowRoot));
+  const modalObs = s3.__observers.find((o) => o.observedCalls.some((c) => c.target === modalHost.shadowRoot));
+  leafHost.remove();
+  s3.__observers[0].callback([{ type: 'childList', target: s3.document.body, addedNodes: [], removedNodes: [leafHost] }]);
+  assert.equal(leafObs.disconnected, true, '移除叶子 Shadow Host 应立即断开观察器');
+  now += 10000;
+  modal.remove();
+  modalHost.isConnected = false;
+  s3.__observers[0].callback([{ type: 'childList', target: s3.document.body, addedNodes: [], removedNodes: [modal] }]);
+  assert.equal(modalObs.disconnected, true, '超过节流窗口后首次移除容器应触发 prune 并断开其 ShadowRoot 观察器');
+
+  // #6: window.load 同向且出现新样式表时应冻结过渡并补扫 DOM
+  const loadIcon = createElementStub('div');
+  loadIcon.__rect = { width: 24, height: 24 };
+  const loadBackdrop = createElementStub('div');
+  loadBackdrop.__rect = { width: 1280, height: 800 };
+  const loadCard = createElementStub('div');
+  const s4 = loadScriptSandbox({
+    storage: createStorageStub({ '11ze_color_mode_switch_reverse_color_mode': 'true' }),
+    readyState: 'loading',
+    media: [loadIcon, loadBackdrop, loadCard],
+  });
+  let loadMirrorFrozen = null;
+  const origHeadAppend4 = s4.document.head.appendChild.bind(s4.document.head);
+  s4.document.head.appendChild = (c) => {
+    if (c.hasAttribute?.('data-11ze-mirror')) {
+      loadMirrorFrozen = s4.document.head.children.some((x) => x.hasAttribute?.('data-11ze-freeze'));
+    }
+    return origHeadAppend4(c);
+  };
+  s4.document.documentElement.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  s4.document.body.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  s4.document.readyState = 'interactive';
+  s4.__domListeners.get('DOMContentLoaded')();
+  s4.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  loadIcon.__backgroundImage = 'url("data:image/svg+xml,%3Csvg%3E%3Cpath%20fill%3D%27%23000%27/%3E%3C/svg%3E")';
+  loadBackdrop.__backgroundImage = 'url("https://cdn.example.com/hero.jpg")';
+  loadBackdrop.__position = 'fixed';
+  loadBackdrop.__pointerEvents = 'none';
+  loadCard.__backgroundColor = 'rgb(248, 248, 248)';
+  s4.document.styleSheets.push({
+    ownerNode: createElementStub('link'),
+    cssRules: [createRuleStub({ selectorText: 'body', declarations: { 'background-color': '#ffffff' } })],
+  });
+  s4.document.readyState = 'complete';
+  s4.__windowListeners.get('load')();
+  assert.equal(loadMirrorFrozen, true, 'window.load 有新样式表时应在过渡冻结下注入镜像');
+  assert.equal(loadIcon.getAttribute('data-11ze-monochrome-invert'), '', 'window.load 补扫应识别新背景图标');
+  assert.equal(loadBackdrop.getAttribute('data-11ze-backdrop-dim'), '', 'window.load 补扫应压暗装饰背景');
+  assert.equal(loadCard.getAttribute('data-11ze-fallback-bg'), '', 'window.load 补扫应兜底漏网背景');
+
+  // #15: 移除未入 inlineBackups 的内联 background-image 应撤回反色标记
+  const bgToggle = createElementStub('div');
+  bgToggle.__rect = { width: 24, height: 24 };
+  bgToggle.style.setProperty('background-position', 'center', '');
+  const s5 = loadScriptSandbox({ media: [bgToggle] });
+  const origCs5 = s5.getComputedStyle;
+  s5.getComputedStyle = (el) => {
+    const res = origCs5(el);
+    if (el === bgToggle) res.backgroundImage = bgToggle.style.getPropertyValue('background-image') || 'none';
+    return res;
+  };
+  s5.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  s5.__menuCommands['切换']();
+  bgToggle.style.setProperty('background-image', 'url("data:image/svg+xml,%3Csvg%3E%3Cpath%20fill%3D%27%23000%27/%3E%3C/svg%3E")', '');
+  s5.__observers[0].callback([{ type: 'attributes', attributeName: 'style', target: bgToggle }]);
+  assert.equal(bgToggle.getAttribute('data-11ze-monochrome-invert'), '');
+  bgToggle.style.removeProperty('background-image');
+  s5.__observers[0].callback([{ type: 'attributes', attributeName: 'style', target: bgToggle }]);
+  assert.equal(bgToggle.getAttribute('data-11ze-monochrome-invert'), null, '移除 background-image 后应撤回反色');
+
+  // #16: 移除弹幕类名后 videoOverlayCache 失效并恢复兜底
+  const dmCard = createElementStub('div');
+  dmCard.className = 'dplayer-danmaku';
+  dmCard.__backgroundColor = 'rgb(255, 255, 255)';
+  const s6 = loadScriptSandbox({ media: [dmCard] });
+  s6.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  s6.__menuCommands['切换']();
+  assert.equal(dmCard.getAttribute('data-11ze-fallback-bg'), null);
+  dmCard.className = 'normal-card';
+  s6.__observers[0].callback([{ type: 'attributes', attributeName: 'class', target: dmCard }]);
+  assert.equal(dmCard.getAttribute('data-11ze-fallback-bg'), '', '移除弹幕类名后应恢复背景兜底');
+});
