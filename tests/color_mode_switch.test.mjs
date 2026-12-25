@@ -519,21 +519,34 @@ test('元数据与右上角贴边角标基本契约', () => {
   assert.ok(container);
   assert.equal(container.style.top, '0');
   assert.equal(container.style.right, '0');
+  assert.equal(container.style.width, '32px');
+  assert.equal(container.style.height, '32px');
   assert.equal(container.style.pointerEvents, 'none');
   assert.equal(container.style.filter, undefined);
   assert.equal(button.type, 'button');
-  assert.equal(button.style.width, '28px');
-  assert.equal(button.style.height, '28px');
-  assert.equal(button.style.borderRadius, '0 0 0 10px');
+  assert.equal(button.style.display, 'block');
+  assert.equal(button.style.width, '32px');
+  assert.equal(button.style.height, '32px');
+  assert.equal(button.style.borderRadius, '0 0 0 100%');
   assert.equal(button.style.boxShadow, 'none');
   assert.equal(button.style.backgroundImage, 'none');
+  assert.equal(button.style.transition, 'opacity 0.14s ease');
   assert.equal(button.style.opacity, '0');
   assert.equal(button.style.visibility, 'hidden');
   assert.equal(button.style.pointerEvents, 'none');
   assert.equal(button.tabIndex, -1);
   assert.equal(button.children.length, 1);
-  assert.equal(button.children[0].tagName, 'svg');
-  assert.equal(button.children[0].getAttribute('aria-hidden'), 'true');
+  const icon = button.children[0];
+  assert.equal(icon.tagName, 'svg');
+  assert.equal(icon.style.position, 'absolute');
+  assert.equal(icon.style.top, '5px');
+  assert.equal(icon.style.right, '5px');
+  assert.equal(icon.style.width, '13px');
+  assert.equal(icon.style.height, '13px');
+  assert.equal(icon.style.transition, 'none');
+  assert.equal(icon.getAttribute('width'), '13');
+  assert.equal(icon.getAttribute('height'), '13');
+  assert.equal(icon.getAttribute('aria-hidden'), 'true');
   assert.equal(container.children.length, 2);
 
   const hotspot = container.children[1];
@@ -779,9 +792,9 @@ test('buildBaseCss：原生 color-scheme、选区、焦点环与安全契约', (
   }
 });
 
-test('元数据：v0.3.3 不再声明 GM_xmlhttpRequest 与 @connect', () => {
+test('元数据：v0.3.4 不再声明 GM_xmlhttpRequest 与 @connect', () => {
   const header = readUserScriptHeader();
-  assert.match(header, /@version\s+0\.3\.3/);
+  assert.match(header, /@version\s+0\.3\.4/);
   assert.doesNotMatch(header, /@grant\s+GM_xmlhttpRequest/);
   assert.doesNotMatch(header, /@connect\b/);
   assert.doesNotMatch(sourceText, /\bGM_xmlhttpRequest\b/);

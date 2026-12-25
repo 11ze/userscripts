@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         亮暗色切换
 // @namespace    https://github.com/11ze
-// @version      0.3.3
-// @description  2026-12-25 升级双向动态 OKLCH 改色引擎：引入 APCA-W3 感知对比度闭环与有效背景合成、CSS Color 4 半变量颜色函数解析（Tailwind v3 等）、零模糊 box-shadow 语义分层与保留背景边框保护；保留 CSSOM 镜像、CSS 变量三角色分身、双向单色图标与右上角贴边角标
+// @version      0.3.4
+// @description  2026-12-25 升级双向动态 OKLCH 改色引擎：引入 APCA-W3 感知对比度闭环与有效背景合成、CSS Color 4 半变量颜色函数解析（Tailwind v3 等）、零模糊 box-shadow 语义分层与保留背景边框保护；保留 CSSOM 镜像、CSS 变量三角色分身、双向单色图标与右上角纯平四分之一圆贴边角标
 // @author       11ze
 // @match        *://*/*
 // @run-at       document-start
@@ -1419,8 +1419,8 @@
       position: 'fixed',
       top: '0',
       right: '0',
-      width: '28px',
-      height: '28px',
+      width: '32px',
+      height: '32px',
       zIndex: '2147483647',
       pointerEvents: 'none',
       margin: '0',
@@ -1432,11 +1432,9 @@
       top: '0',
       right: '0',
       zIndex: '2',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      width: '28px',
-      height: '28px',
+      display: 'block',
+      width: '32px',
+      height: '32px',
       minWidth: '0',
       minHeight: '0',
       padding: '0',
@@ -1446,7 +1444,7 @@
       borderRightWidth: '0',
       borderBottomWidth: '1px',
       borderLeftWidth: '1px',
-      borderRadius: '0 0 0 10px',
+      borderRadius: '0 0 0 100%',
       outline: 'none',
       appearance: 'none',
       boxSizing: 'border-box',
@@ -1456,7 +1454,7 @@
       opacity: '0',
       visibility: 'hidden',
       pointerEvents: 'none',
-      transition: 'opacity 0.14s ease, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease',
+      transition: 'opacity 0.14s ease',
     },
     hotspot: {
       position: 'absolute',
@@ -1473,14 +1471,18 @@
       cursor: 'pointer',
     },
     icon: {
-      width: '14px',
-      height: '14px',
+      position: 'absolute',
+      top: '5px',
+      right: '5px',
+      width: '13px',
+      height: '13px',
       display: 'block',
       border: 'none',
       outline: 'none',
       padding: '0',
       margin: '0',
       background: 'none',
+      transition: 'none',
       pointerEvents: 'none',
     },
   };
@@ -3127,8 +3129,8 @@
     const svg = document.createElementNS(ns, 'svg');
     setStyles(svg, STYLES.icon);
     svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('width', '14');
-    svg.setAttribute('height', '14');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
     svg.setAttribute('aria-hidden', 'true');
     const path = document.createElementNS(ns, 'path');
     path.setAttribute('fill', 'currentColor');
