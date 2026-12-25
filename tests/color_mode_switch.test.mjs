@@ -818,9 +818,8 @@ test('buildBaseCss：原生 color-scheme、选区、焦点环与安全契约', (
   }
 });
 
-test('元数据：v0.3.4 不再声明 GM_xmlhttpRequest 与 @connect', () => {
+test('元数据：不再声明 GM_xmlhttpRequest 与 @connect', () => {
   const header = readUserScriptHeader();
-  assert.match(header, /@version\s+0\.3\.4/);
   assert.doesNotMatch(header, /@grant\s+GM_xmlhttpRequest/);
   assert.doesNotMatch(header, /@connect\b/);
   assert.doesNotMatch(sourceText, /\bGM_xmlhttpRequest\b/);
