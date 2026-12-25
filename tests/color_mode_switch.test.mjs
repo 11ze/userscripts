@@ -215,6 +215,7 @@ function loadScriptSandbox({
   adoptedStyleSheets = [],
   autoFlushFrames = true,
   fetchImpl = null,
+  ImageImpl = null,
   locationHref = 'https://example.com/',
 } = {}) {
   const domListeners = new Map();
@@ -296,8 +297,11 @@ function loadScriptSandbox({
         fill: element.__fill ?? 'rgb(0, 0, 0)',
         stroke: element.__stroke ?? 'none',
         position: element.__position ?? 'static',
+        width: element.__width ?? 'auto',
+        height: element.__height ?? 'auto',
       };
     },
+    ...(ImageImpl ? { Image: ImageImpl } : {}),
     __observers: [],
     __styleCalls: [],
     __styleElements: [],
@@ -775,9 +779,9 @@ test('buildBaseCss：原生 color-scheme、选区、焦点环与安全契约', (
   }
 });
 
-test('元数据：v0.3.2 不再声明 GM_xmlhttpRequest 与 @connect', () => {
+test('元数据：v0.3.3 不再声明 GM_xmlhttpRequest 与 @connect', () => {
   const header = readUserScriptHeader();
-  assert.match(header, /@version\s+0\.3\.2/);
+  assert.match(header, /@version\s+0\.3\.3/);
   assert.doesNotMatch(header, /@grant\s+GM_xmlhttpRequest/);
   assert.doesNotMatch(header, /@connect\b/);
   assert.doesNotMatch(sourceText, /\bGM_xmlhttpRequest\b/);
@@ -1558,6 +1562,267 @@ test('CSS background-image 单色 SVG 图标反转：支持 data URI 与 .svg UR
   assert.equal(dataWhite.getAttribute('data-11ze-monochrome-invert'), null);
   assert.equal(paypal.getAttribute('data-11ze-monochrome-invert'), null);
   assert.equal(paypal2.getAttribute('data-11ze-monochrome-invert'), null);
+});
+
+test('CSS background-image 单色位图图标反转：支持 data URI 与外链 PNG/WebP 缓存、双向极性、跳过彩色/不透明/超大/JPEG 与关闭零残留', async () => {
+  const flush = () => new Promise((r) => setImmediate(r));
+  const makePixels = (w, h, rgba, transparentCount = Math.floor(w * h * 0.5)) => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = transparentCount; i < w * h; i++) {
+      data.set(rgba, i * 4);
+    }
+    return data;
+  };
+  const makeBgBox = (bgImage, rect = { width: 20, height: 20 }) => {
+    const el = createElementStub('div');
+    el.__rect = rect;
+    el.__backgroundImage = bgImage;
+    return el;
+  };
+
+  const darkPngUrl = 'data:image/png;base64,dark-icon';
+  const whitePngUrl = 'data:image/png;base64,white-icon';
+  const remoteWebpUrl = 'https://i0.hdslb.com/bfs/live/icon.png@.webp';
+  const colorPngUrl = 'data:image/png;base64,color-icon';
+  const opaqueAvatarUrl = 'data:image/png;base64,opaque-avatar';
+  const bigAvatarUrl = 'data:image/png;base64,big-avatar';
+  const maskPngUrl = 'data:image/png;base64,mask-png';
+  const jpegDataUrl = 'data:image/jpeg;base64,photo-jpeg';
+  const jpgUrl = 'https://i0.hdslb.com/bfs/live/cover.jpg';
+
+  const specs = new Map([
+    [darkPngUrl, { w: 40, h: 40, pixels: makePixels(40, 40, [24, 25, 28, 255]) }],
+    [whitePngUrl, { w: 40, h: 40, pixels: makePixels(40, 40, [255, 255, 255, 255]) }],
+    [remoteWebpUrl, { w: 72, h: 72, pixels: makePixels(72, 72, [24, 25, 28, 255]) }],
+    [colorPngUrl, { w: 40, h: 40, pixels: makePixels(40, 40, [0, 174, 236, 255]) }],
+    [opaqueAvatarUrl, { w: 40, h: 40, pixels: makePixels(40, 40, [24, 25, 28, 255], 0) }],
+    [bigAvatarUrl, { w: 100, h: 100, pixels: makePixels(100, 100, [24, 25, 28, 255]) }],
+    [maskPngUrl, { w: 116, h: 116, pixels: makePixels(116, 116, [0, 0, 0, 255]) }],
+  ]);
+
+  const createdImages = [];
+  const pendingLoads = [];
+  class FakeImage {
+    constructor() {
+      this.crossOrigin = '';
+      this.complete = false;
+      this.naturalWidth = 0;
+      this.naturalHeight = 0;
+      this.__listeners = new Map();
+      this.__src = '';
+      createdImages.push(this);
+    }
+    addEventListener(type, fn) {
+      this.__listeners.set(type, fn);
+    }
+    set src(value) {
+      this.__src = value;
+      const spec = specs.get(value);
+      pendingLoads.push(() => {
+        if (!spec) {
+          this.__listeners.get('error')?.();
+          return;
+        }
+        this.naturalWidth = spec.w;
+        this.naturalHeight = spec.h;
+        this.__pixels = spec.pixels;
+        this.complete = true;
+        this.__listeners.get('load')?.();
+      });
+    }
+    get src() {
+      return this.__src;
+    }
+  }
+
+  // 亮页转暗：深色单色透明 PNG/WebP 反转，彩色/不透明/自然超限/盒超限/JPEG 跳过
+  const darkIcon1 = makeBgBox(`url("${darkPngUrl}")`);
+  const darkIcon2 = makeBgBox(`url("${darkPngUrl}")`);
+  const remoteIcon = makeBgBox(`url("${remoteWebpUrl}")`, { width: 24, height: 24 });
+  const colorIcon = makeBgBox(`url("${colorPngUrl}")`);
+  const opaqueAvatar = makeBgBox(`url("${opaqueAvatarUrl}")`);
+  const bigAvatar = makeBgBox(`url("${bigAvatarUrl}")`, { width: 36, height: 36 });
+  const maskBox = makeBgBox(`url("${maskPngUrl}")`, { width: 40, height: 40 });
+  const oversizedBox = makeBgBox(`url("${darkPngUrl}")`, { width: 80, height: 80 });
+  const jpegDataBox = makeBgBox(`url("${jpegDataUrl}")`);
+  const jpgUrlBox = makeBgBox(`url("${jpgUrl}")`);
+  const whiteIcon = makeBgBox(`url("${whitePngUrl}")`);
+
+  const lightSite = loadScriptSandbox({
+    media: [darkIcon1, darkIcon2, remoteIcon, colorIcon, opaqueAvatar, bigAvatar, maskBox, oversizedBox, jpegDataBox, jpgUrlBox, whiteIcon],
+    ImageImpl: FakeImage,
+  });
+  lightSite.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  lightSite.__menuCommands['切换']();
+
+  const darkCreated = createdImages.filter((im) => im.src === darkPngUrl);
+  assert.equal(darkCreated.length, 1, '相同位图 URL 应只创建一次 Image');
+  const remoteCreated = createdImages.find((im) => im.src === remoteWebpUrl);
+  assert.ok(remoteCreated, '外链 PNG/WebP 图标应发起 Image 解码');
+  assert.equal(remoteCreated.crossOrigin, 'anonymous', '外链位图须先设置 crossOrigin="anonymous"');
+  assert.equal(createdImages.some((im) => im.src === jpegDataUrl || im.src === jpgUrl), false, 'JPEG 图片不得创建 Image');
+
+  // 快速关→开时，在途 Image 完成后仍应正常应用
+  lightSite.__menuCommands['切换']();
+  lightSite.__menuCommands['切换']();
+  while (pendingLoads.length) pendingLoads.shift()();
+  await flush();
+  lightSite.__flushFrames();
+
+  assert.equal(darkIcon1.getAttribute('data-11ze-monochrome-invert'), '', '亮转暗：深色单色 PNG 应反转');
+  assert.equal(darkIcon2.getAttribute('data-11ze-monochrome-invert'), '', '同 URL 第二处图标应命中缓存并反转');
+  assert.equal(remoteIcon.getAttribute('data-11ze-monochrome-invert'), '', '3× 视网膜 72×72 深色单色 WebP 应反转');
+  assert.equal(colorIcon.getAttribute('data-11ze-monochrome-invert'), null, '彩色小图标不得反转');
+  assert.equal(opaqueAvatar.getAttribute('data-11ze-monochrome-invert'), null, '无透明像素图像不得反转');
+  assert.equal(bigAvatar.getAttribute('data-11ze-monochrome-invert'), null, '100×100 默认头像不得反转');
+  assert.equal(maskBox.getAttribute('data-11ze-monochrome-invert'), null, '116×116 黑底遮罩不得反转');
+  assert.equal(oversizedBox.getAttribute('data-11ze-monochrome-invert'), null, 'CSS 盒尺寸超 64×64 不得反转');
+  assert.equal(jpegDataBox.getAttribute('data-11ze-monochrome-invert'), null, 'data:image/jpeg 不得反转');
+  assert.equal(jpgUrlBox.getAttribute('data-11ze-monochrome-invert'), null, '.jpg 不得反转');
+  assert.equal(whiteIcon.getAttribute('data-11ze-monochrome-invert'), null, '亮转暗：白色图标不得反转');
+
+  lightSite.__menuCommands['切换']();
+  assert.equal(darkIcon1.getAttribute('data-11ze-monochrome-invert'), null, '关闭后应零残留');
+  assert.equal(darkIcon2.getAttribute('data-11ze-monochrome-invert'), null, '关闭后应零残留');
+  assert.equal(remoteIcon.getAttribute('data-11ze-monochrome-invert'), null, '关闭后应零残留');
+
+  // 暗页转亮：白色单色 PNG 反转，深色不反转
+  pendingLoads.length = 0;
+  const whiteOnDark = makeBgBox(`url("${whitePngUrl}")`);
+  const darkOnDark = makeBgBox(`url("${darkPngUrl}")`);
+  const darkSite = loadScriptSandbox({
+    media: [whiteOnDark, darkOnDark],
+    ImageImpl: FakeImage,
+  });
+  darkSite.document.body.__backgroundColor = 'rgb(18, 18, 18)';
+  darkSite.__menuCommands['切换']();
+  while (pendingLoads.length) pendingLoads.shift()();
+  await flush();
+  darkSite.__flushFrames();
+
+  assert.equal(whiteOnDark.getAttribute('data-11ze-monochrome-invert'), '', '暗转亮：白色单色 PNG 应反转');
+  assert.equal(darkOnDark.getAttribute('data-11ze-monochrome-invert'), null, '暗转亮：深色单色 PNG 不得反转');
+});
+
+test('背景单色图标重扫稳态：自身反色规则产生的 computed filter 不得剥离标记', async () => {
+  const flush = () => new Promise((r) => setImmediate(r));
+  const encodeSvg = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+  const darkPngUrl = 'data:image/png;base64,rescan-dark-icon';
+  const darkPixels = new Uint8ClampedArray(40 * 40 * 4);
+  for (let i = 800; i < 1600; i++) darkPixels.set([24, 25, 28, 255], i * 4);
+
+  class SyncFakeImage {
+    constructor() {
+      this.__listeners = new Map();
+    }
+    addEventListener(type, fn) { this.__listeners.set(type, fn); }
+    set src(val) {
+      this.__src = val;
+      if (val === darkPngUrl) {
+        this.naturalWidth = 40;
+        this.naturalHeight = 40;
+        this.__pixels = darkPixels;
+        this.complete = true;
+        this.__listeners.get('load')?.();
+      }
+    }
+    get src() { return this.__src; }
+  }
+
+  const searchSvg = createElementStub('div');
+  searchSvg.setAttribute('class', 'search-icon');
+  searchSvg.__rect = { width: 17, height: 16 };
+  searchSvg.__backgroundImage = `url("${encodeSvg('<svg><path fill="#18191C" d="M0 0h10v10"/></svg>')}")`;
+
+  const itemPng = createElementStub('div');
+  itemPng.setAttribute('class', 'item-icon');
+  itemPng.__rect = { width: 20, height: 20 };
+  itemPng.__backgroundImage = `url("${darkPngUrl}")`;
+
+  const siteFiltered = createElementStub('div');
+  siteFiltered.setAttribute('class', 'site-filtered');
+  siteFiltered.__rect = { width: 17, height: 16 };
+  siteFiltered.__filter = 'grayscale(1)';
+  siteFiltered.__backgroundImage = `url("${encodeSvg('<svg><path fill="#18191C" d="M0 0h10v10"/></svg>')}")`;
+
+  const sandbox = loadScriptSandbox({
+    media: [searchSvg, itemPng, siteFiltered],
+    ImageImpl: SyncFakeImage,
+  });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+  await flush();
+  sandbox.__flushFrames();
+
+  assert.equal(searchSvg.getAttribute('data-11ze-monochrome-invert'), '');
+  assert.equal(itemPng.getAttribute('data-11ze-monochrome-invert'), '');
+  assert.equal(siteFiltered.getAttribute('data-11ze-monochrome-invert'), null, '站点自带滤镜的未打标图标仍应跳过');
+
+  // 模拟真实浏览器中自身 CSS 规则生效后的 computed filter，再触发 class 变更重扫
+  searchSvg.__filter = 'invert(1) brightness(0.92)';
+  itemPng.__filter = 'invert(1) brightness(0.92)';
+  const observer = sandbox.__observers[0];
+  observer.callback([
+    { type: 'attributes', attributeName: 'class', target: searchSvg },
+    { type: 'attributes', attributeName: 'class', target: itemPng },
+  ]);
+  await flush();
+  sandbox.__flushFrames();
+
+  assert.equal(searchSvg.getAttribute('data-11ze-monochrome-invert'), '', '重扫 SVG 背景图标不得被自身 filter 剥离');
+  assert.equal(itemPng.getAttribute('data-11ze-monochrome-invert'), '', '重扫 PNG 背景图标不得被自身 filter 剥离');
+});
+
+test('隐藏下拉菜单背景图标：rect 为 0×0 但计算宽高为显式像素时仍可识别，auto 与超限尺寸仍跳过', async () => {
+  const flush = () => new Promise((r) => setImmediate(r));
+  const encodeSvg = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+  const darkPngUrl = 'data:image/png;base64,hidden-dark-icon';
+  const darkPixels = new Uint8ClampedArray(32 * 32 * 4);
+  for (let i = 512; i < 1024; i++) darkPixels.set([24, 25, 28, 255], i * 4);
+
+  class SyncFakeImage {
+    constructor() { this.__listeners = new Map(); }
+    addEventListener(type, fn) { this.__listeners.set(type, fn); }
+    set src(val) {
+      this.__src = val;
+      if (val === darkPngUrl) {
+        this.naturalWidth = 32;
+        this.naturalHeight = 32;
+        this.__pixels = darkPixels;
+        this.complete = true;
+        this.__listeners.get('load')?.();
+      }
+    }
+    get src() { return this.__src; }
+  }
+
+  const makeHidden = (bg, width, height) => {
+    const el = createElementStub('div');
+    el.__rect = { width: 0, height: 0 };
+    el.__width = width;
+    el.__height = height;
+    el.__backgroundImage = bg;
+    return el;
+  };
+
+  const hiddenSvg = makeHidden(`url("${encodeSvg('<svg><path fill="#61666D" d="M0 0h10v10"/></svg>')}")`, '16px', '14px');
+  const hiddenPng = makeHidden(`url("${darkPngUrl}")`, '16px', '16px');
+  const hiddenMask = makeHidden(`url("${darkPngUrl}")`, '80px', '80px');
+  const hiddenAuto = makeHidden(`url("${darkPngUrl}")`, 'auto', 'auto');
+
+  const sandbox = loadScriptSandbox({
+    media: [hiddenSvg, hiddenPng, hiddenMask, hiddenAuto],
+    ImageImpl: SyncFakeImage,
+  });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+  await flush();
+  sandbox.__flushFrames();
+
+  assert.equal(hiddenSvg.getAttribute('data-11ze-monochrome-invert'), '', '隐藏菜单显式像素宽高 SVG 图标应反转');
+  assert.equal(hiddenPng.getAttribute('data-11ze-monochrome-invert'), '', '隐藏菜单显式像素宽高 PNG 图标应反转');
+  assert.equal(hiddenMask.getAttribute('data-11ze-monochrome-invert'), null, '超限 80×80 遮罩应跳过');
+  assert.equal(hiddenAuto.getAttribute('data-11ze-monochrome-invert'), null, 'auto 尺寸应跳过');
 });
 
 test('性能契约：DOM 读写分离消除写后脏读，渐变背景不触发 getBoundingClientRect', () => {

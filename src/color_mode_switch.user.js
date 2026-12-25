@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         亮暗色切换
 // @namespace    https://github.com/11ze
-// @version      0.3.2
+// @version      0.3.3
 // @description  2026-12-25 升级双向动态 OKLCH 改色引擎：引入 APCA-W3 感知对比度闭环与有效背景合成、CSS Color 4 半变量颜色函数解析（Tailwind v3 等）、零模糊 box-shadow 语义分层与保留背景边框保护；保留 CSSOM 镜像、CSS 变量三角色分身、双向单色图标与右上角贴边角标
 // @author       11ze
 // @match        *://*/*
@@ -1548,6 +1548,7 @@
       monoImgCache: new Map(),
       svgUrlCache: new Map(),
       svgUrlPending: new Map(),
+      bgRasterPending: new Map(),
       patchedMono: new Set(),
       patchedFallback: new Set(),
     },
@@ -1728,14 +1729,36 @@
     return analyzeSvgTextMonochrome(svgText);
   }
 
-  function extractSingleBgSvgUrl(bgImage) {
+  function extractSingleBgImage(bgImage) {
     if (!bgImage || bgImage === 'none') return null;
     const trimmed = String(bgImage).trim();
     const match = trimmed.match(/^url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)$/i);
     if (!match) return null;
     const url = (match[1] ?? match[2] ?? match[3] ?? '').trim();
     if (!url) return null;
-    if (/^data:image\/svg\+xml\b/i.test(url) || /\.svg(?:[?#]|$)/i.test(url)) return url;
+    if (/^data:image\/svg\+xml\b/i.test(url)) return { url, kind: 'svg-data' };
+    if (/^data:image\/(?:png|webp|gif|avif|x-icon|vnd\.microsoft\.icon|bmp)\b/i.test(url)) {
+      return { url, kind: 'raster-data' };
+    }
+    if (!/^https?:\/\//i.test(url)) return null;
+    if (/\.svg(?:[?#]|$)/i.test(url)) return { url, kind: 'svg-url' };
+    if (/\.(?:png|webp|gif|avif|ico|bmp)(?:[@?#]|$)/i.test(url)) return { url, kind: 'raster-url' };
+    return null;
+  }
+
+  function parseExplicitPx(value) {
+    const trimmed = String(value || '').trim();
+    return /^\d+(?:\.\d+)?px$/.test(trimmed) ? Number.parseFloat(trimmed) : 0;
+  }
+
+  function resolveBgIconBox(element, cs) {
+    const rect = element.getBoundingClientRect?.();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return { width: rect.width, height: rect.height };
+    }
+    const width = parseExplicitPx(cs.width);
+    const height = parseExplicitPx(cs.height);
+    if (width > 0 && height > 0) return { width, height };
     return null;
   }
 
@@ -1757,18 +1780,18 @@
     planMonoRemovalIfPatched(element, attrWrites);
   }
 
-  function planBgSvgMonochrome(element, cs, target, plan) {
+  function planBgImageMonochrome(element, cs, target, plan) {
     if ((element.childElementCount ?? 0) !== 0) {
       planMonoRemovalIfPatched(element, plan.attrWrites);
       return;
     }
-    const url = extractSingleBgSvgUrl(cs.backgroundImage);
-    if (!url) {
+    const bgInfo = extractSingleBgImage(cs.backgroundImage);
+    if (!bgInfo) {
       planMonoRemovalIfPatched(element, plan.attrWrites);
       return;
     }
-    if (cs.filter && cs.filter !== 'none') {
-      planMonoRemovalIfPatched(element, plan.attrWrites);
+    // 已打标元素的 computed filter 来自脚本自身反色规则，重扫时不能据此撤回
+    if (!state.dom.patchedMono.has(element) && cs.filter && cs.filter !== 'none') {
       return;
     }
     const hasText = (element.textContent || '').trim() !== '';
@@ -1777,12 +1800,15 @@
       planMonoRemovalIfPatched(element, plan.attrWrites);
       return;
     }
-    const rect = element.getBoundingClientRect?.();
-    if (!rect || !(rect.width > 0) || !(rect.height > 0) || rect.width > 180 || rect.height > 64) {
+    const isSvg = bgInfo.kind === 'svg-data' || bgInfo.kind === 'svg-url';
+    const maxW = isSvg ? 180 : 64;
+    const box = resolveBgIconBox(element, cs);
+    if (!box || box.width > maxW || box.height > 64) {
       planMonoRemovalIfPatched(element, plan.attrWrites);
       return;
     }
-    if (/^data:image\/svg\+xml\b/i.test(url)) {
+    const { url, kind } = bgInfo;
+    if (kind === 'svg-data') {
       let analysis = state.dom.monoImgCache.get(url);
       if (analysis === undefined) {
         analysis = analyzeSvgDataUriMonochrome(url);
@@ -1791,15 +1817,19 @@
       planMonochromeFlag(element, analysis, target, plan.attrWrites);
       return;
     }
-    if (!/^https?:\/\//i.test(url)) {
-      planMonoRemovalIfPatched(element, plan.attrWrites);
+    if (kind === 'svg-url') {
+      if (state.dom.svgUrlCache.has(url)) {
+        planMonochromeFlag(element, state.dom.svgUrlCache.get(url), target, plan.attrWrites);
+        return;
+      }
+      plan.bgSvgFetches.push({ url, element });
       return;
     }
-    if (state.dom.svgUrlCache.has(url)) {
-      planMonochromeFlag(element, state.dom.svgUrlCache.get(url), target, plan.attrWrites);
+    if (state.dom.monoImgCache.has(url)) {
+      planMonochromeFlag(element, state.dom.monoImgCache.get(url), target, plan.attrWrites);
       return;
     }
-    plan.bgSvgFetches.push({ url, element });
+    plan.bgRasterLoads.push({ url, element, isDataUri: kind === 'raster-data' });
   }
 
   function startBgSvgFetch(url, element) {
@@ -1832,10 +1862,43 @@
       });
   }
 
+  function startBgRasterLoad(url, element, isDataUri) {
+    const existing = state.dom.bgRasterPending.get(url);
+    if (existing) {
+      if (existing.sessionId !== state.sessionId) {
+        existing.sessionId = state.sessionId;
+        existing.elements = new Set([element]);
+      } else {
+        existing.elements.add(element);
+      }
+      return;
+    }
+    const img = typeof Image === 'function' ? new Image() : document.createElement?.('img');
+    if (!img) return;
+    const pending = { sessionId: state.sessionId, elements: new Set([element]) };
+    state.dom.bgRasterPending.set(url, pending);
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      const result = ok ? analyzeRasterImgMonochrome(img) : { monochrome: false, avgLum: 0 };
+      cacheSet(state.dom.monoImgCache, url, result, 500);
+      state.dom.bgRasterPending.delete(url);
+      if (state.enabled && pending.sessionId === state.sessionId) {
+        scheduleUpdate({ scanSheets: false, scanDom: true, domRoots: null, shallowNodes: pending.elements, prune: false });
+      }
+    };
+    img.addEventListener?.('load', () => finish(true));
+    img.addEventListener?.('error', () => finish(false));
+    if (!isDataUri) img.crossOrigin = 'anonymous';
+    img.src = url;
+    if (!settled && img.complete && img.naturalWidth > 0) finish(true);
+  }
+
   function analyzeRasterImgMonochrome(img) {
     const width = img.naturalWidth;
     const height = img.naturalHeight;
-    if (!img.complete || !(width > 0) || !(height > 0) || width > 64 || height > 64) {
+    if (!img.complete || !(width > 0) || !(height > 0) || width > 96 || height > 96) {
       return { monochrome: false, avgLum: 0 };
     }
     if (!state.canvas.el) {
@@ -2422,6 +2485,7 @@
       attrWrites: [],
       styleWrites: [],
       bgSvgFetches: [],
+      bgRasterLoads: [],
     };
   }
 
@@ -2457,6 +2521,10 @@
     }
     for (let i = 0; i < plan.bgSvgFetches.length; i++) {
       startBgSvgFetch(plan.bgSvgFetches[i].url, plan.bgSvgFetches[i].element);
+    }
+    for (let i = 0; i < plan.bgRasterLoads.length; i++) {
+      const item = plan.bgRasterLoads[i];
+      startBgRasterLoad(item.url, item.element, item.isDataUri);
     }
   }
 
@@ -2596,7 +2664,7 @@
     const fg = parseColorCached(cs.color);
     const pendingBgRgba = planBgFallback(element, bg, patchedInlineBg, target, plan);
     if (!patchedInlineBg && !pendingBgRgba && cs.backgroundImage && cs.backgroundImage !== 'none') {
-      planBgSvgMonochrome(element, cs, target, plan);
+      planBgImageMonochrome(element, cs, target, plan);
     } else {
       planMonoRemovalIfPatched(element, plan.attrWrites);
     }
