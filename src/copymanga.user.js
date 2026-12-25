@@ -225,10 +225,6 @@
     return { records, saved };
   }
 
-  function markComicRead(pathWord, chapterId, at) {
-    return markManyRead([{ pathWord, chapterId }], at);
-  }
-
   function isShujiaPage(pathname) {
     return typeof pathname === 'string' && SHUJIA_PATH_RE.test(pathname);
   }
@@ -399,13 +395,21 @@
     if (btn.textContent !== nextText) btn.textContent = nextText;
   }
 
+  function refreshMarkAllButton() {
+    const btn = document.querySelector(`.${MARK_ALL_CLASS}`);
+    if (btn) syncMarkAllButton(btn);
+  }
+
+  function showShujiaToast(message) {
+    if (isShujiaPage(location.pathname)) showToast(message);
+  }
+
   async function handleMarkAllClick() {
     if (markAllRunning) return;
     const startedAt = Date.now();
     markAllRunning = true;
     markAllStatus = '读取中...';
-    const initialBtn = document.querySelector(`.${MARK_ALL_CLASS}`);
-    if (initialBtn) syncMarkAllButton(initialBtn);
+    refreshMarkAllButton();
 
     try {
       const token = readCookieToken(document.cookie);
@@ -417,32 +421,24 @@
         timeoutMs: DEFAULT_TIMEOUT_MS,
         onProgress: ({ loaded, total }) => {
           markAllStatus = `读取中 ${loaded}/${total}`;
-          const currentBtn = document.querySelector(`.${MARK_ALL_CLASS}`);
-          if (currentBtn) syncMarkAllButton(currentBtn);
+          refreshMarkAllButton();
         },
       });
       if (entries.length === 0) {
         syncPage();
-        if (isShujiaPage(location.pathname)) {
-          showToast('书架暂无可标记的漫画');
-        }
+        showShujiaToast('书架暂无可标记的漫画');
         return;
       }
       const { saved } = markManyRead(entries, startedAt);
       syncPage();
-      if (isShujiaPage(location.pathname)) {
-        showToast(saved ? `已将 ${entries.length} 部漫画标为已读` : `已标记 ${entries.length} 部漫画，但 GM 保存失败`);
-      }
+      showShujiaToast(saved ? `已将 ${entries.length} 部漫画标为已读` : `已标记 ${entries.length} 部漫画，但 GM 保存失败`);
     } catch (error) {
-      if (isShujiaPage(location.pathname)) {
-        const reason = error?.message || String(error);
-        showToast(`全部标为已读失败：${reason}`);
-      }
+      const reason = error?.message || String(error);
+      showShujiaToast(`全部标为已读失败：${reason}`);
     } finally {
       markAllRunning = false;
       markAllStatus = '';
-      const currentBtn = document.querySelector(`.${MARK_ALL_CLASS}`);
-      if (currentBtn) syncMarkAllButton(currentBtn);
+      refreshMarkAllButton();
     }
   }
 
@@ -510,7 +506,7 @@
     if (!card) return;
     const info = parseCardInfo(card);
     if (!info) return;
-    const { records, saved } = markComicRead(info.pathWord, info.chapterId, Date.now());
+    const { records, saved } = markManyRead([info], Date.now());
     if (!saved) {
       showToast('已读记录保存失败，请稍后重试');
       syncCard(card, chapterStore.load());
@@ -564,7 +560,6 @@
       filterRecords,
       mergeRecords,
       loadRecords: () => chapterStore.load(),
-      markComicRead,
       markManyRead,
       syncPage,
       readCookieToken,

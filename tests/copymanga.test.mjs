@@ -1,12 +1,5 @@
 'use strict';
 
-/**
- * copymanga.user.js 测试
- *
- * 通过 vm 桩环境执行 copymanga.user.js 全文，从 window.__COPYMANGA_TEST__
- * 条件钩子取出内部函数（浏览器中该钩子永不激活），UI 交互统一通过 DOM 事件驱动。
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -550,7 +543,7 @@ test('chapterStore.load：镜像 JSON 损坏或 GM 读取抛错时可从另一�
   assertJson(s2.hooks.loadRecords(), { b: { chapterId: 'c2', at: 20 } });
 });
 
-test('markComicRead 与 markManyRead：写入前重读且不覆盖更新的时间戳', () => {
+test('markManyRead：单条与批量写入前重读且不覆盖更新的时间戳', () => {
   const env = loadScript({
     gmInit: { [GM_KEY]: { first: { chapterId: 'c1', at: 10 } } },
     lsInit: { [MIRROR_KEY]: JSON.stringify({ first: { chapterId: 'c1', at: 10 } }) },
@@ -561,7 +554,7 @@ test('markComicRead 与 markManyRead：写入前重读且不覆盖更新的时�
     otherTab: { chapterId: 'c9', at: 999 },
   });
 
-  env.hooks.markComicRead('second', 'c2', 100);
+  env.hooks.markManyRead([{ pathWord: 'second', chapterId: 'c2' }], 100);
   const afterSingle = env.gmData.get(GM_KEY);
   assert.equal(afterSingle.otherTab.chapterId, 'c9');
   assert.equal(afterSingle.second.chapterId, 'c2');
