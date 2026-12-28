@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         拷贝漫画优化
 // @namespace    https://github.com/11ze
-// @version      0.0.3
-// @description  2026-12-25 书架页记录每部漫画上次点击时的最新一话，为未读/有更新项显示右下角夹页书签带标识并支持跨分页一键全部标为已读
+// @version      0.0.4
+// @description  2026-12-28 书架页记录每部漫画上次点击时的最新一话，为未读/有更新项显示右下角折页角标并支持跨分页一键全部标为已读
 // @author       11ze
 // @license      MIT
 // @match        https://www.copy5000.com/web/person/*
@@ -39,21 +39,22 @@
 
   const UNREAD_CORNER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40">'
     + '<defs>'
-    + '<clipPath id="rbClip"><rect x="0" y="0" width="40" height="40" rx="4"/></clipPath>'
-    + '<linearGradient id="rbFill" x1="0" y1="1" x2="1" y2="0">'
-    + '<stop offset="0%" stop-color="#be123c"/>'
-    + '<stop offset="50%" stop-color="#e11d48"/>'
+    + '<linearGradient id="dgBack" x1="1" y1="1" x2="0.2" y2="0.2">'
+    + '<stop offset="0%" stop-color="#e11d48"/>'
     + '<stop offset="100%" stop-color="#be123c"/>'
     + '</linearGradient>'
+    + '<linearGradient id="dgFlap" x1="0.1" y1="0.1" x2="0.85" y2="0.85">'
+    + '<stop offset="0%" stop-color="#fff1f2"/>'
+    + '<stop offset="68%" stop-color="#ffe4e6"/>'
+    + '<stop offset="100%" stop-color="#fecdd3"/>'
+    + '</linearGradient>'
     + '</defs>'
-    + '<g clip-path="url(#rbClip)">'
-    + '<polygon points="40,10.5 40,25.5 25.5,40 10.5,40" fill="#be123c" opacity="0.16"/>'
-    + '<polygon points="40,8.5 40,23.5 23.5,40 8.5,40" fill="url(#rbFill)"/>'
-    + '<line x1="39.5" y1="9.6" x2="9.6" y2="39.5" stroke="#ffffff" stroke-opacity="0.28" stroke-width="0.7"/>'
-    + '<line x1="39.5" y1="22.4" x2="22.4" y2="39.5" stroke="#be123c" stroke-opacity="0.35" stroke-width="0.7"/>'
-    + '<line x1="39" y1="16" x2="16" y2="39" stroke="#ffe4e6" stroke-opacity="0.92" stroke-width="0.9" stroke-dasharray="2.4 2.2"/>'
-    + '<path d="M 33.4 30.8 L 36 33.4 L 33.4 36 L 30.8 33.4 Z" fill="#e11d48" fill-opacity="0.88"/>'
-    + '</g>'
+    + '<path d="M 40 4 C 30 13, 21 15, 11 14 C 13 24, 11 32, 4 40 Q 20 26 40 4 Z" fill="#be123c" opacity="0.10"/>'
+    + '<path d="M 40 5 L 40 36 A 4 4 0 0 1 36 40 L 5 40 Z" fill="url(#dgBack)"/>'
+    + '<path d="M 38.6 10 L 38.6 35.6 A 3 3 0 0 1 35.6 38.6 L 10 38.6" fill="none" stroke="#ffffff" stroke-opacity="0.24" stroke-width="0.7"/>'
+    + '<path d="M 40 5 Q 25 22 5 40 L 13 40 Q 28 26.5 40 13 Z" fill="#be123c" opacity="0.24"/>'
+    + '<path d="M 40 5 C 32 13.5, 24 15.5, 14 14.5 C 15 24.5, 13.5 32, 5 40 C 17 28, 28 17, 40 5 Z" fill="url(#dgFlap)" stroke="#e11d48" stroke-opacity="0.62" stroke-width="0.75" stroke-linejoin="round"/>'
+    + '<path d="M 37.5 7.5 C 30.5 14, 23.5 16, 15.5 15.6 C 16.1 23.6, 14.4 30.2, 8 36.8" fill="none" stroke="#ffffff" stroke-opacity="0.82" stroke-width="0.9" stroke-linecap="round"/>'
     + '</svg>';
   const UNREAD_CORNER_BG = `url("data:image/svg+xml,${encodeURIComponent(UNREAD_CORNER_SVG)}")`;
 

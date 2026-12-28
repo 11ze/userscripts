@@ -1179,7 +1179,7 @@ test('MutationObserver：点击全部标为已读进度更新与恢复期间不�
   }
 });
 
-test('STYLE_CSS：右下角夹页书签带标识，章节链接换行避让，无角标与卡片底色/阴影', () => {
+test('STYLE_CSS：右下角折页角标，章节链接换行避让，无角标与卡片底色/阴影', () => {
   const { styles } = loadScript();
   assert.equal(styles.length, 1);
   const css = styles[0];
@@ -1219,7 +1219,7 @@ test('STYLE_CSS：右下角夹页书签带标识，章节链接换行避让，�
   assert.doesNotMatch(cardBody, /border-radius\s*:/);
 
   const cornerMatch = css.match(/\.shujialiulan\s+\.man_\s+section\.copymanga-11ze-unread::before\s*\{([^}]*)\}/);
-  assert.ok(cornerMatch, '应存在右下角夹页书签带伪元素规则');
+  assert.ok(cornerMatch, '应存在右下角折页角标伪元素规则');
   const cornerBody = cornerMatch[1];
   assert.match(cornerBody, /content:\s*''/);
   assert.match(cornerBody, /position:\s*absolute/);
@@ -1245,11 +1245,10 @@ test('STYLE_CSS：右下角夹页书签带标识，章节链接换行避让，�
   assert.match(svg, /#e11d48/);
   assert.match(svg, /#be123c/);
   assert.match(svg, /<linearGradient\b/);
-  assert.match(svg, /<clipPath\b/);
-  assert.match(svg, /<polygon\b/);
-  assert.match(svg, /<line\b/);
-  assert.match(svg, /stroke-dasharray/);
+  assert.match(svg, /id="dgBack"/);
+  assert.match(svg, /id="dgFlap"/);
   assert.match(svg, /<path\b/);
+  assert.doesNotMatch(svg, /<clipPath\b|<polygon\b|stroke-dasharray/);
 
   assert.doesNotMatch(css, /copymanga-11ze-badge/);
   assert.doesNotMatch(css, /a\s+img\s*\{/);
