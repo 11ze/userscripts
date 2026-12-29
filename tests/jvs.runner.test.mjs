@@ -489,3 +489,428 @@ test('事件驱动重试调度：无双重退避空转，且外部事件恢复�
   rafQueue.shift()();
   assert.ok(clearedIds.includes(timers[3].id), '恢复成功后应取消残留 retryTimer');
 });
+
+function createControlledClock(start = 1000) {
+  let now = start;
+  let timerSeq = 0;
+  const timers = [];
+  const clearedIds = [];
+  const rafQueue = [];
+
+  class FakeDate {
+    constructor(...args) {
+      return args.length ? new Date(...args) : new Date(now);
+    }
+    static now() {
+      return now;
+    }
+  }
+
+  return {
+    get now() { return now; },
+    timers,
+    clearedIds,
+    rafQueue,
+    FakeDate,
+    setTimeout(fn, ms) {
+      const item = { id: ++timerSeq, fn, ms, dueAt: now + ms, fired: false, cleared: false };
+      timers.push(item);
+      return item.id;
+    },
+    clearTimeout(id) {
+      clearedIds.push(id);
+      const item = timers.find((t) => t.id === id);
+      if (item) item.cleared = true;
+    },
+    requestAnimationFrame(cb) {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    },
+    advance(ms) {
+      const target = now + ms;
+      while (true) {
+        while (rafQueue.length > 0) {
+          rafQueue.shift()();
+        }
+        const next = timers
+          .filter((t) => !t.fired && !t.cleared && t.dueAt <= target)
+          .sort((a, b) => a.dueAt - b.dueAt)[0];
+        if (!next) break;
+        next.fired = true;
+        now = next.dueAt;
+        next.fn();
+      }
+      now = target;
+      while (rafQueue.length > 0) {
+        rafQueue.shift()();
+      }
+    },
+    flushRaf() {
+      while (rafQueue.length > 0) {
+        rafQueue.shift()();
+      }
+    },
+  };
+}
+
+function makeFakeTabElement({ active = false, onClick = () => {} } = {}) {
+  const classes = new Set(active ? ['is-active'] : []);
+  const attrs = active ? { 'aria-selected': 'true' } : {};
+  const navListeners = [];
+  const nav = {
+    addEventListener(type, fn, opts) {
+      if (type === 'click') navListeners.push({ fn, opts });
+    },
+    dispatchClick(event) {
+      for (const item of navListeners) item.fn(event);
+    },
+  };
+  const el = {
+    clickCount: 0,
+    parentElement: nav,
+    closest: (selector) => (selector === '.el-tabs__nav' ? nav : null),
+    contains: (target) => target === el,
+    classList: {
+      add: (name) => classes.add(name),
+      remove: (name) => classes.delete(name),
+      contains: (name) => classes.has(name),
+    },
+    setAttribute(name, value) {
+      attrs[name] = String(value);
+    },
+    getAttribute: (name) => (name in attrs ? attrs[name] : null),
+    hasAttribute: (name) => name in attrs,
+    setActive(next) {
+      if (next) {
+        classes.add('is-active');
+        attrs['aria-selected'] = 'true';
+      } else {
+        classes.delete('is-active');
+        delete attrs['aria-selected'];
+      }
+    },
+    click() {
+      el.clickCount += 1;
+      onClick(el.clickCount, el);
+    },
+  };
+  return { el, nav };
+}
+
+function createSchedulerEnv({ clock, tabRef = () => null, head = null, docExtra = {} } = {}) {
+  const observers = [];
+  const winListeners = new Map();
+  const docListeners = new Map();
+
+  class FakeMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.observed = [];
+      this.takeRecordsCalls = 0;
+      this.disconnected = false;
+      observers.push(this);
+    }
+    observe(target, options) {
+      this.observed.push({ target, options });
+    }
+    takeRecords() {
+      this.takeRecordsCalls += 1;
+      return [];
+    }
+    disconnect() {
+      this.disconnected = true;
+    }
+  }
+
+  const body = { tagName: 'BODY' };
+  const doc = {
+    body,
+    head,
+    hidden: false,
+    title: '',
+    getElementsByTagName: () => [{ href: 'data:text/css,/*jvs-ui*/' }],
+    querySelector: (selector) => {
+      if (selector === '#tab-design') return tabRef();
+      return docExtra.querySelector?.(selector) ?? null;
+    },
+    querySelectorAll: (selector) => docExtra.querySelectorAll?.(selector) ?? [],
+    getElementById: (id) => docExtra.getElementById?.(id) ?? null,
+    createElement: () => docExtra.createElement?.() ?? {
+      style: {},
+      setAttribute() {},
+      getAttribute: () => null,
+      addEventListener() {},
+      appendChild() {},
+      prepend() {},
+      querySelector: () => null,
+    },
+    addEventListener(type, fn) {
+      docListeners.set(type, fn);
+    },
+  };
+
+  const { hooks } = loadJvsHooks({
+    Date: clock.FakeDate,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    requestAnimationFrame: clock.requestAnimationFrame,
+    MutationObserver: FakeMutationObserver,
+    addEventListener(type, fn) {
+      winListeners.set(type, fn);
+    },
+    document: doc,
+  });
+
+  return { hooks, observers, winListeners, docListeners, doc };
+}
+
+test('enterTabDesign：16ms 连帧只点 1 次，满 200ms 仍未激活时定时补点第 2 次', () => {
+  const clock = createControlledClock();
+  const { el } = makeFakeTabElement({ active: false });
+  const { observers } = createSchedulerEnv({ clock, tabRef: () => el });
+
+  assert.equal(el.clickCount, 1, '首次进入应立即点击 1 次');
+
+  // 连续 5 帧（每帧 16ms，总计 80ms）DOM 抖动：不得打光重试
+  for (let i = 0; i < 5; i += 1) {
+    clock.advance(16);
+    observers[0].cb();
+    clock.flushRaf();
+  }
+  assert.equal(el.clickCount, 1, '200ms 内连续突变不得重复点击');
+
+  // 满 200ms（剩余 120ms），即使无外部 DOM 突变也应由定时回调补点第 2 次
+  clock.advance(120);
+  assert.equal(el.clickCount, 2, '满 200ms 仍未激活应补点第 2 次');
+});
+
+test('enterTabDesign：激活后被表单初始化重置会补点，稳定满 400ms 后不再拉回', () => {
+  const clock = createControlledClock();
+  const { el } = makeFakeTabElement({
+    active: false,
+    onClick: (_count, target) => target.setActive(true),
+  });
+  const { observers } = createSchedulerEnv({ clock, tabRef: () => el });
+
+  assert.equal(el.clickCount, 1);
+  assert.equal(el.classList.contains('is-active'), true);
+
+  // 100ms 后表单初始化将其重置回首个 tab
+  clock.advance(100);
+  el.setActive(false);
+  observers[0].cb();
+  clock.flushRaf();
+  assert.equal(el.clickCount, 1, '距上次点击不足 200ms 先等待');
+
+  // 到 200ms 自动补点并重新激活
+  clock.advance(100);
+  assert.equal(el.clickCount, 2, '重置后满 200ms 应重新补点');
+  assert.equal(el.classList.contains('is-active'), true);
+
+  // 激活后稳定持续 400ms 以上
+  clock.advance(600);
+  assert.equal(el.clickCount, 2, '激活稳定期内不应多点');
+
+  // 确认窗口过后用户/页面切换走，不再拉回
+  el.setActive(false);
+  observers[0].cb();
+  clock.flushRaf();
+  clock.advance(500);
+  assert.equal(el.clickCount, 2, '确认稳定满 400ms 后不得再抢回 tab');
+});
+
+test('enterTabDesign：用户在 tab 栏真实点击其他 tab 后立即停止自动切换', () => {
+  const clock = createControlledClock();
+  const { el, nav } = makeFakeTabElement({ active: false });
+  createSchedulerEnv({ clock, tabRef: () => el });
+
+  assert.equal(el.clickCount, 1);
+
+  nav.dispatchClick({ isTrusted: true, target: { tagName: 'DIV' } });
+  clock.advance(1000);
+  assert.equal(el.clickCount, 1, '用户真实点击其他 tab 后不应再补点');
+});
+
+test('enterTabDesign：非标 DOM 达最大 6 次停止，SPA 换页新元素独立生效', () => {
+  const clock = createControlledClock();
+  const first = makeFakeTabElement({ active: false }).el;
+  let activeRef = first;
+  const env = createSchedulerEnv({ clock, tabRef: () => activeRef });
+
+  assert.equal(first.clickCount, 1);
+  clock.advance(3000);
+  assert.equal(first.clickCount, 6, '达最大尝试次数 6 次后应停止点击');
+
+  const second = makeFakeTabElement({ active: false }).el;
+  activeRef = second;
+  env.observers[0].cb();
+  clock.flushRaf();
+  assert.equal(second.clickCount, 1, '新 #tab-design 元素不应被上一页状态污染');
+});
+
+test('模拟点击触发的同步 DOM 变化不被 takeRecords 吞掉，自动补排下一帧 rAF', () => {
+  const clock = createControlledClock();
+  let syncedTitle = '';
+  const { el } = makeFakeTabElement({
+    active: false,
+    onClick: () => {
+      syncedTitle = '表单设计器';
+    },
+  });
+  const env = createSchedulerEnv({
+    clock,
+    tabRef: () => el,
+    docExtra: {
+      querySelector: (selector) => {
+        if (selector === '.design-header-box') return {};
+        if (selector === '#tab-design > span') return { textContent: '表单设计' };
+        if (selector === '#app > div > div > div.design-header-box > div.header-left > span:nth-child(3)') {
+          return { textContent: syncedTitle };
+        }
+        return null;
+      },
+    },
+  });
+
+  assert.equal(el.clickCount, 1);
+  assert.equal(env.observers[0].takeRecordsCalls, 1);
+  assert.equal(clock.rafQueue.length, 1, '发生模拟点击后即使 takeRecords 也不应吞掉下一帧调度');
+
+  clock.flushRaf();
+  assert.equal(env.doc.title, '表单设计器');
+});
+
+test('headObserver：观察 document.head 恢复被覆盖标题与 favicon，并随 beforeunload 断开', () => {
+  const clock = createControlledClock();
+  const head = { tagName: 'HEAD' };
+  let title = '';
+  let iconHref = 'https://example.com/native.ico';
+  const icon = {
+    get href() { return iconHref; },
+    set href(val) { iconHref = val; },
+  };
+
+  const env = createSchedulerEnv({
+    clock,
+    head,
+    docExtra: {
+      querySelector: (selector) => {
+        if (selector === '.design-header-box') return {};
+        if (selector === '#tab-design > span') return { textContent: '逻辑设计' };
+        if (selector === '#app > div > div > div.design-header-box > div.header-left > span:nth-child(3)') {
+          return { textContent: '订单逻辑' };
+        }
+        return null;
+      },
+      querySelectorAll: (selector) => (selector === "link[rel*='icon']" ? [icon] : []),
+    },
+  });
+  Object.defineProperty(env.doc, 'title', {
+    get: () => title,
+    set(val) { title = val; },
+  });
+
+  assert.equal(env.observers.length, 2, '存在 document.head 时应创建独立的 headObserver');
+  const headObserver = env.observers.find((obs) => obs.observed[0]?.target === head);
+  assert.ok(headObserver, '应观察 document.head');
+  assert.deepEqual(Array.from(headObserver.observed[0].options.attributeFilter), ['href']);
+  assert.ok(headObserver.takeRecordsCalls >= 1, 'flushTick 后应对 headObserver 调用 takeRecords');
+
+  headObserver.cb();
+  clock.flushRaf();
+  assert.equal(title, '订单逻辑');
+  assert.ok(iconHref.startsWith('data:image/'));
+
+  const expectedIcon = iconHref;
+  title = '站点默认标题';
+  iconHref = 'https://example.com/other.ico';
+  headObserver.cb();
+  clock.flushRaf();
+  assert.equal(title, '订单逻辑', 'head 突变应触发 changeTitle 恢复标题');
+  assert.equal(iconHref, expectedIcon, 'head 突变应触发 changeTitle 恢复 favicon');
+
+  env.winListeners.get('beforeunload')();
+  assert.equal(headObserver.disconnected, true, 'beforeunload 应断开 headObserver');
+});
+
+test('retryTimer：已有长退避定时器时，外部事件触发更短失败会覆盖为更短定时器', () => {
+  const clock = createControlledClock();
+  let failCreate = true;
+  let containerReady = false;
+  let failLogWrite = false;
+  let designName = '订单逻辑';
+  const existingContainer = {
+    style: {},
+    getAttribute: (name) => (name === 'data-mode' ? '' : null),
+    setAttribute() {},
+    remove() {},
+  };
+
+  const localStorage = {
+    getItem: () => null,
+    setItem: (k) => {
+      if (k === '__11ze_JVS_LOG_LOGS_' && failLogWrite) throw new Error('模拟日志写入失败');
+    },
+    removeItem() {},
+  };
+
+  const observers = [];
+  class FakeMutationObserver {
+    constructor(cb) { this.cb = cb; observers.push(this); }
+    observe() {}
+    takeRecords() { return []; }
+    disconnect() {}
+  }
+
+  const doc = {
+    body: {
+      classList: { contains: () => false, toggle() {}, remove() {} },
+      querySelector: (sel) => (sel === '#ze-jvs-log-container' && containerReady ? existingContainer : null),
+      appendChild() {},
+    },
+    hidden: false,
+    getElementsByTagName: () => [{ href: 'data:text/css,/*jvs-ui*/' }],
+    querySelector: (sel) => {
+      if (sel === '.design-header-box') return {};
+      if (sel === '#tab-design > span') return { textContent: '逻辑设计' };
+      if (sel === '#app > div > div > div.design-header-box > div.header-left > span:nth-child(3)') {
+        return { textContent: designName };
+      }
+      return null;
+    },
+    querySelectorAll: (sel) => (sel === '#app > div > div > div.design-header-box > div.header-left' ? [{ textContent: '订单应用' }] : []),
+    getElementById: (id) => (id === 'ze-jvs-log-container' && containerReady ? existingContainer : null),
+    createElement: () => {
+      if (failCreate) throw new Error('模拟按钮失败');
+      return { style: {}, addEventListener() {}, appendChild() {}, setAttribute() {}, querySelector: () => null };
+    },
+    addEventListener() {},
+  };
+
+  loadJvsHooks({
+    Date: clock.FakeDate,
+    location: { href: 'https://jvs.example.com/#/ruleDesign?id=1&jvsAppId=a1', hash: '#/ruleDesign?id=1&jvsAppId=a1' },
+    localStorage,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    requestAnimationFrame: clock.requestAnimationFrame,
+    MutationObserver: FakeMutationObserver,
+    addEventListener() {},
+    document: doc,
+  });
+
+  // 推进到 updateLogButton 连续失败进入较长退避（4 tick = 800ms）
+  clock.advance(200); // 第 2 次失败 -> 200ms
+  clock.advance(200); // 第 3 次失败 -> 400ms
+  clock.advance(400); // 第 4 次失败 -> 800ms
+  const longTimer = clock.timers.at(-1);
+  assert.equal(longTimer.ms, 800);
+
+  // 此时外部事件到来，新设计名触发 saveCurrentLog 首次失败，只需要 1 tick = 200ms
+  designName = '新订单逻辑';
+  failLogWrite = true;
+  observers[0].cb();
+  clock.flushRaf();
+  assert.ok(clock.clearedIds.includes(longTimer.id), '应取消较长的旧 retryTimer');
+  assert.equal(clock.timers.at(-1).ms, 200, '应替换为更短的 200ms retryTimer');
+});

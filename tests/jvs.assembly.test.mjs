@@ -408,3 +408,67 @@ test('宿主覆盖标题或替换 favicon：下一 tick 恢复，稳定时不重
   assert.equal(doc.title, '订单查询');
   assert.equal(icon.href, expectedIcon);
 });
+
+test('autoExpandComponentLibraryCategory：首帧无目标分类与画布不锁死，异步晚到后补展开并仅收起一次', () => {
+  function makeCategory(labelText) {
+    const el = makeFakeEl();
+    let clickEvents = 0;
+    const left = {
+      dispatchEvent(ev) {
+        if (ev?.type === 'click') clickEvents += 1;
+      },
+    };
+    el.querySelector = (selector) => {
+      if (selector === 'div > div > .label') return { innerText: labelText };
+      if (selector === '.t-left') return left;
+      return null;
+    };
+    el.getClickEvents = () => clickEvents;
+    return el;
+  }
+
+  const baseCategory = makeCategory('基础组件');
+  const pluginCategory = makeCategory('模型插件');
+  const categories = [baseCategory];
+  let wrapper = null;
+  const wrapperEvents = [];
+
+  const doc = makeDocStub({
+    bySelector: {},
+    bySelectorAll: {},
+  });
+  doc.querySelector = (selector) => (selector === '.butterfly-wrapper' ? wrapper : null);
+  doc.querySelectorAll = (selector) =>
+    selector === '.left-tool-list-box > .rule-assembly-list' ? categories : [];
+
+  const { hooks } = loadJvsHooks({
+    document: doc,
+    MouseEvent: class FakeMouseEvent {
+      constructor(type, init) {
+        this.type = type;
+        this.init = init;
+      }
+    },
+  });
+
+  // 第 1 次：只有「基础组件」且无 .butterfly-wrapper
+  hooks.autoExpandComponentLibraryCategory();
+  assert.equal(baseCategory.getClickEvents(), 0);
+
+  // 第 2 次：异步出现「模型插件」和 .butterfly-wrapper
+  categories.push(pluginCategory);
+  wrapper = {
+    clientWidth: 100,
+    clientHeight: 100,
+    dispatchEvent(ev) {
+      wrapperEvents.push(ev.type);
+    },
+  };
+  hooks.autoExpandComponentLibraryCategory();
+  assert.equal(pluginCategory.getClickEvents(), 1, '晚到的插件分类仍应自动展开');
+  assert.deepEqual(wrapperEvents, ['mousedown', 'click', 'mouseup'], '晚到的画布容器应触发一次收起');
+
+  // 第 3 次：不再重复点击收起
+  hooks.autoExpandComponentLibraryCategory();
+  assert.deepEqual(wrapperEvents, ['mousedown', 'click', 'mouseup'], '不应重复收起组件库');
+});

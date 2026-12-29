@@ -432,3 +432,107 @@ test('离开画布与切换画布窗口期：window mouseup 不读取旧画布�
   assert.equal(oldReads, 0, '切换画布窗口期不得读取旧画布 offset');
   assert.match(hooks.canvasScrollOperation.probe(), /^mount@/, '不得把旧画布偏移误套到新画布');
 });
+
+test('window mouseup/pointerup 使用 capture 阶段监听，防画布内部 stopPropagation 丢偏移', () => {
+  const stage = makeCanvasStage();
+  const captured = [];
+
+  const { hooks } = loadJvsHooks({
+    location: { href: 'https://jvs.example.com/#/ruleDesign?id=1' },
+    addEventListener(type, fn, opts) {
+      captured.push({ type, capture: Boolean(opts?.capture), passive: Boolean(opts?.passive) });
+    },
+    document: {
+      getElementsByTagName: () => [{ href: 'data:text/css,/*jvs-ui*/' }],
+      querySelector: (selector) => (selector === '.butterfly-vue-container' ? stage.container : null),
+      querySelectorAll: () => [],
+      createElement: () => fakeEl(),
+      getElementById: () => null,
+      addEventListener() {},
+      body: fakeEl(),
+    },
+  });
+
+  hooks.setCanvasScroll();
+  const mouseup = captured.find((item) => item.type === 'mouseup');
+  const pointerup = captured.find((item) => item.type === 'pointerup');
+  assert.equal(mouseup?.capture, true, 'mouseup 应使用 capture 阶段');
+  assert.equal(mouseup?.passive, true, 'mouseup 应保持 passive');
+  assert.equal(pointerup?.capture, true, 'pointerup 应使用 capture 阶段');
+  assert.equal(pointerup?.passive, true, 'pointerup 应保持 passive');
+});
+
+test('画布容器已挂载但 canvas 异步晚赋值：probe 返回 null 并安排短重试，就绪后自动挂 wheel', () => {
+  const stage = makeCanvasStage();
+  const savedCanvas = stage.canvas;
+  stage.container.parentElement.__vue__.canvas = null;
+
+  let timerSeq = 0;
+  const timers = [];
+  const rafQueue = [];
+
+  class FakeMutationObserver {
+    observe() {}
+    takeRecords() { return []; }
+    disconnect() {}
+  }
+
+  const body = fakeEl();
+  body.classList = { contains: () => false, toggle() {}, remove() {} };
+  const existingContainer = fakeEl();
+  existingContainer.getAttribute = (name) => (name === 'data-mode' ? '' : null);
+  existingContainer.remove = () => {};
+  body.querySelector = (selector) => (selector === '#ze-jvs-log-container' ? existingContainer : null);
+  const { hooks } = loadJvsHooks({
+    location: { href: 'https://jvs.example.com/#/ruleDesign?id=1', hash: '#/ruleDesign?id=1' },
+    MutationObserver: FakeMutationObserver,
+    setTimeout(fn, ms) {
+      const id = ++timerSeq;
+      timers.push({ id, fn, ms });
+      return id;
+    },
+    clearTimeout() {},
+    requestAnimationFrame(cb) {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    },
+    document: {
+      getElementsByTagName: () => [{ href: 'data:text/css,/*jvs-ui*/' }],
+      querySelector: (selector) => {
+        if (selector === '.butterfly-vue-container') return stage.container;
+        if (selector === '.canvas-tool-item.active') return { textContent: stage.activeTool };
+        return null;
+      },
+      querySelectorAll: () => [],
+      createElement: () => fakeEl(),
+      getElementById: (id) => (id === 'ze-jvs-log-container' ? existingContainer : null),
+      addEventListener() {},
+      body,
+      hidden: false,
+    },
+  });
+
+  // 1. 初始化时容器已挂载但 canvas 未就绪，已自动安排 1 个短延迟重试定时器
+  assert.equal(timers.length, 1, '容器已挂载但 canvas 未就绪时应安排短延迟重试');
+  assert.equal(hooks.canvasScrollOperation.probe(), null, 'canvas 未就绪时 probe 仍返回 null');
+  assert.equal(timers.length, 1, '同一到期时间内的重复 probe 应合并到单个 deferredTimer');
+
+  // 2. 模拟无 DOM 突变的 canvas 异步赋值，定时器到点后自动挂载 wheel
+  stage.container.parentElement.__vue__.canvas = savedCanvas;
+  timers.shift().fn();
+  while (rafQueue.length > 0) rafQueue.shift()();
+  assert.equal(stage.container.listeners.wheel?.length, 1, '异步就绪后应自动挂载 wheel');
+
+  // 3. 持续为空时最多短重试 8 次（前面已用 2 次，剩余最多 6 次）
+  stage.container.parentElement.__vue__.canvas = null;
+  let scheduledCount = 0;
+  for (let i = 0; i < 12; i += 1) {
+    hooks.canvasScrollOperation.probe();
+    while (timers.length > 0) {
+      scheduledCount += 1;
+      timers.shift().fn();
+      while (rafQueue.length > 0) rafQueue.shift()();
+    }
+  }
+  assert.ok(scheduledCount >= 1 && scheduledCount <= 6, `持续为空时应停止重试，实际补排 ${scheduledCount} 次`);
+});

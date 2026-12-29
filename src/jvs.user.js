@@ -7,7 +7,7 @@
 // @grant       GM_addStyle
 // @license     MIT
 // @author      11ze
-// @version     0.8.32
+// @version     0.8.33
 // @description 2026-12-01 日志按钮可拖到视口任意位置，弹窗随之避让不出屏
 // ==/UserScript==
 
@@ -107,10 +107,12 @@
    * 全局状态对象（替代所有 window.xxx 状态变量）
    */
   const STATE = {
-    tabDesignClicked: false, // 替代 window.secondTabDesignClicked11ze
     skipCopyComponentButton: false, // 替代 window.currentPageNotAddCopyComponentNameButton
     componentLibraryExpanded: false, // 替代 window.autoExpandComponentLibraryCategory11ze
   };
+
+  let notifySiteAction = () => {};
+  let scheduleDeferredTick = () => {};
 
   /** 模式色板单一事实源：text 投影日志表格行色，buttonPlain 投影按钮整钮换色 CSS */
   const MODE_COLORS = {
@@ -1237,31 +1239,89 @@
     apply: updateLogButton,
   };
 
+  const TAB_DESIGN_RETRY_MS = CONFIG.TIMER_INTERVAL;
+  const TAB_DESIGN_CONFIRM_MS = CONFIG.TIMER_INTERVAL * 2;
+  const TAB_DESIGN_MAX_ATTEMPTS = 6;
+  const tabDesignStates = new WeakMap();
+  const tabDesignNavBound = new WeakSet();
+
+  function isTabDesignActive(element) {
+    return Boolean(
+      element.classList?.contains?.('is-active') ||
+        element.getAttribute?.('aria-selected') === 'true',
+    );
+  }
+
   /**
    * 在设计页面自动点击 tab，如【表单设计】
+   * 元素级状态按 200ms 节奏重试、稳定激活 400ms 后结束；
+   * 避免事件驱动下相邻 rAF 瞬间耗尽点击次数或被异步初始化重置回首个 tab
    */
   function enterTabDesign() {
-    const selector = '#tab-design';
-
-    const element = document.querySelector(selector);
+    const element = document.querySelector('#tab-design');
     if (!element) {
       return;
     }
 
-    // 双闩锁是序列两击计数器，缺一不可：属性闩锁 = 第一击（元素级，SPA 换页随 DOM 销毁），
-    // STATE.tabDesignClicked = 第二击（会话级）——「会话内首个设计页点两次、后续设计页点一次」是有意行为
-    if (Utils.isMarked(element, 'second-tab-design-clicked-11ze')) {
-      if (STATE.tabDesignClicked) {
+    let state = tabDesignStates.get(element);
+    if (!state) {
+      state = { attempts: 0, lastClickAt: 0, activeSince: 0, done: false };
+      tabDesignStates.set(element, state);
+    }
+    if (state.done) {
+      return;
+    }
+
+    const nav = element.closest?.('.el-tabs__nav') || element.parentElement;
+    if (nav && !tabDesignNavBound.has(nav)) {
+      tabDesignNavBound.add(nav);
+      nav.addEventListener?.(
+        'click',
+        (event) => {
+          const current = tabDesignStates.get(element);
+          if (
+            current &&
+            event?.isTrusted &&
+            event.target !== element &&
+            !element.contains?.(event.target)
+          ) {
+            current.done = true;
+          }
+        },
+        true,
+      );
+    }
+
+    const now = Date.now();
+    if (isTabDesignActive(element)) {
+      if (state.activeSince === 0) {
+        state.activeSince = now;
+      }
+      const stableMs = now - state.activeSince;
+      if (stableMs >= TAB_DESIGN_CONFIRM_MS) {
+        state.done = true;
         return;
       }
-      STATE.tabDesignClicked = true;
-      element.click();
+      scheduleDeferredTick(TAB_DESIGN_CONFIRM_MS - stableMs);
+      return;
+    }
 
+    state.activeSince = 0;
+    if (state.attempts >= TAB_DESIGN_MAX_ATTEMPTS) {
+      state.done = true;
+      return;
+    }
+    const elapsed = now - state.lastClickAt;
+    if (state.attempts > 0 && elapsed < TAB_DESIGN_RETRY_MS) {
+      scheduleDeferredTick(TAB_DESIGN_RETRY_MS - elapsed);
       return;
     }
 
     element.click();
-    Utils.mark(element, 'second-tab-design-clicked-11ze');
+    notifySiteAction();
+    state.attempts += 1;
+    state.lastClickAt = now;
+    scheduleDeferredTick(TAB_DESIGN_RETRY_MS);
   }
 
   /**
@@ -1711,6 +1771,7 @@
       // 点击后才有逻辑列表
       otherRuleListIcon.click();
       otherRuleListIcon.click();
+      notifySiteAction();
     }
     Utils.mark(otherRuleListIcon, 'check-logic-design-rule-list-icon-11ze');
 
@@ -1946,6 +2007,7 @@
       !Utils.isMarked(element, 'app-center-clicked-11ze')
     ) {
       element.click();
+      notifySiteAction();
       Utils.mark(element, 'app-center-clicked-11ze');
     }
   }
@@ -2153,6 +2215,17 @@
    * 按钮挂在 .sidebar-col 父级容器内，SPA 路由切换随容器销毁；
    * 侧边栏收起后 rect 归零不可读，按钮 left 直接按状态取值
    */
+  let sidebarResizeObserver = null;
+  let observedSidebar = null;
+
+  function disconnectSidebarResizeObserver() {
+    if (sidebarResizeObserver) {
+      sidebarResizeObserver.disconnect();
+      sidebarResizeObserver = null;
+    }
+    observedSidebar = null;
+  }
+
   function toggleAppCenterSidebar() {
     const btnClass = 'ze-side-toggle-btn';
     const bodyClass = 'ze-appcenter-side-collapsed';
@@ -2181,9 +2254,20 @@
 
     const sidebar = document.querySelector('.sidebar-col');
     if (!sidebar) {
+      disconnectSidebarResizeObserver();
       // 开关按钮随宿主容器销毁；body class 要手动清
       document.body.classList.remove(bodyClass);
       return;
+    }
+
+    if (typeof ResizeObserver === 'function' && observedSidebar !== sidebar) {
+      disconnectSidebarResizeObserver();
+      sidebarResizeObserver = new ResizeObserver(keepSidebarToggleInView);
+      sidebarResizeObserver.observe(sidebar);
+      if (sidebar.parentElement) {
+        sidebarResizeObserver.observe(sidebar.parentElement);
+      }
+      observedSidebar = sidebar;
     }
 
     const btn = ensureInjected({
@@ -2221,16 +2305,13 @@
    * 逻辑设计，自动展开组件库里指定的分类
    */
   function autoExpandComponentLibraryCategory() {
-    if (STATE.componentLibraryExpanded) {
-      return;
-    }
-
     const ruleCategories = document.querySelectorAll('.left-tool-list-box > .rule-assembly-list');
 
     if (ruleCategories.length === 0) {
       return;
     }
 
+    let dispatched = false;
     for (const ruleCategory of ruleCategories) {
       if (ruleCategory.classList.contains('open')) {
         continue;
@@ -2250,6 +2331,7 @@
         const left = ruleCategory.querySelector('.t-left');
         if (left) {
           left.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          dispatched = true;
         }
       }
 
@@ -2270,13 +2352,19 @@
       });
     }
 
-    // 鼠标左键点击一次，收起组件库
-    const container = document.querySelector('.butterfly-wrapper');
-    if (container) {
-      simulateMouseClick(container);
+    // 鼠标左键点击一次，收起组件库（等 .butterfly-wrapper 就绪后才锁死）
+    if (!STATE.componentLibraryExpanded) {
+      const container = document.querySelector('.butterfly-wrapper');
+      if (container) {
+        simulateMouseClick(container);
+        dispatched = true;
+        STATE.componentLibraryExpanded = true;
+      }
     }
 
-    STATE.componentLibraryExpanded = true;
+    if (dispatched) {
+      notifySiteAction();
+    }
   }
 
   function applicationSetClick() {
@@ -2386,8 +2474,8 @@
   function ensureCanvasPointerListeners() {
     if (canvasPointerListenersBound) return;
     canvasPointerListenersBound = true;
-    window.addEventListener('mouseup', captureActiveCanvasOffset, { passive: true });
-    window.addEventListener('pointerup', captureActiveCanvasOffset, { passive: true });
+    window.addEventListener('mouseup', captureActiveCanvasOffset, { passive: true, capture: true });
+    window.addEventListener('pointerup', captureActiveCanvasOffset, { passive: true, capture: true });
   }
 
   /**
@@ -2433,11 +2521,22 @@
    * mounted（已挂）——主/循环画布切换、连线等操作会整体重建容器与画布实例，
    * 闩锁随 DOM 销毁，键回 mount/restore 触发重挂；切换画布身份变了，不重放旧画布平移
    */
+  const CANVAS_MAX_PENDING_RETRIES = 8;
+  const canvasPendingRetries = new WeakMap();
+
   const canvasScrollOperation = {
     name: 'canvasScroll',
     probe() {
       const stage = getButterflyCanvas();
       if (!stage) {
+        const container = document.querySelector('.butterfly-vue-container');
+        if (container) {
+          const attempts = canvasPendingRetries.get(container) ?? 0;
+          if (attempts < CANVAS_MAX_PENDING_RETRIES) {
+            canvasPendingRetries.set(container, attempts + 1);
+            scheduleDeferredTick(CONFIG.TIMER_INTERVAL);
+          }
+        }
         return null;
       }
       const identity = getCanvasIdentity();
@@ -2952,6 +3051,7 @@ const JVS_STYLES = `
     keepLogButtonInView();
     keepSidebarToggleInView();
   });
+  window.addEventListener('transitionend', keepSidebarToggleInView, { passive: true });
 
   // ==================== 调度启动 ====================
   const operations = [
@@ -2995,9 +3095,42 @@ const JVS_STYLES = `
     const MAX_IDLE_RETRIES = 8;
     let tickScheduled = false;
     let pendingWhileHidden = false;
+    let siteActionTriggeredInTick = false;
     let retryTimer = null;
+    let retryDueAt = Infinity;
     let retryCount = 0;
+    let deferredTimer = null;
+    let deferredDueAt = Infinity;
     const observer = new MutationObserver(onExternalEvent);
+    const headObserver =
+      document.head && document.head !== observeRoot
+        ? new MutationObserver(onExternalEvent)
+        : null;
+
+    notifySiteAction = () => {
+      siteActionTriggeredInTick = true;
+    };
+
+    scheduleDeferredTick = (delayMs) => {
+      if (document.hidden) {
+        pendingWhileHidden = true;
+        return;
+      }
+      const delay = Math.max(16, delayMs);
+      const dueAt = Date.now() + delay;
+      if (deferredTimer !== null && deferredDueAt <= dueAt) {
+        return;
+      }
+      if (deferredTimer !== null) {
+        clearTimeout(deferredTimer);
+      }
+      deferredDueAt = dueAt;
+      deferredTimer = setTimeout(() => {
+        deferredTimer = null;
+        deferredDueAt = Infinity;
+        scheduleTick();
+      }, delay);
+    };
 
     function flushTick(fromRetry) {
       tickScheduled = false;
@@ -3005,15 +3138,22 @@ const JVS_STYLES = `
         pendingWhileHidden = true;
         return;
       }
+      siteActionTriggeredInTick = false;
       try {
         runOperations();
       } finally {
         observer.takeRecords?.();
+        headObserver?.takeRecords?.();
+      }
+      if (siteActionTriggeredInTick) {
+        siteActionTriggeredInTick = false;
+        scheduleTick();
       }
       if (!runOperations.hasPendingFailures()) {
         if (retryTimer !== null) {
           clearTimeout(retryTimer);
           retryTimer = null;
+          retryDueAt = Infinity;
         }
         retryCount = 0;
         return;
@@ -3022,13 +3162,21 @@ const JVS_STYLES = `
         retryCount += 1;
       }
       const waitTicks = runOperations.getNextRetryTicks();
-      if (retryTimer === null && waitTicks > 0 && retryCount < MAX_IDLE_RETRIES) {
+      if (waitTicks > 0 && retryCount < MAX_IDLE_RETRIES) {
         const delay = CONFIG.TIMER_INTERVAL * waitTicks;
-        retryTimer = setTimeout(() => {
-          retryTimer = null;
-          runOperations.advanceTicks(waitTicks - 1);
-          flushTick(true);
-        }, delay);
+        const dueAt = Date.now() + delay;
+        if (retryTimer === null || dueAt < retryDueAt) {
+          if (retryTimer !== null) {
+            clearTimeout(retryTimer);
+          }
+          retryDueAt = dueAt;
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            retryDueAt = Infinity;
+            runOperations.advanceTicks(waitTicks - 1);
+            flushTick(true);
+          }, delay);
+        }
       }
     }
 
@@ -3081,6 +3229,13 @@ const JVS_STYLES = `
       attributes: true,
       attributeFilter: ['class', 'aria-describedby', 'title', 'draggable'],
     });
+    headObserver?.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['href'],
+    });
     window.addEventListener('hashchange', onExternalEvent);
     window.addEventListener('popstate', onExternalEvent);
     window.navigation?.addEventListener?.('currententrychange', onExternalEvent);
@@ -3088,9 +3243,17 @@ const JVS_STYLES = `
     document.addEventListener?.('visibilitychange', handleVisibilityChange);
     window.addEventListener('beforeunload', () => {
       observer.disconnect();
+      headObserver?.disconnect();
+      disconnectSidebarResizeObserver();
       if (retryTimer !== null) {
         clearTimeout(retryTimer);
         retryTimer = null;
+        retryDueAt = Infinity;
+      }
+      if (deferredTimer !== null) {
+        clearTimeout(deferredTimer);
+        deferredTimer = null;
+        deferredDueAt = Infinity;
       }
     });
   } else {
@@ -3146,6 +3309,8 @@ const JVS_STYLES = `
       updateLogButtonOperation: updateLogButtonOperation,
       saveCurrentLogOperation: saveCurrentLogOperation,
       changeTitle: changeTitle,
+      enterTabDesign: enterTabDesign,
+      autoExpandComponentLibraryCategory: autoExpandComponentLibraryCategory,
       addButtonToOpenNewLogicDesignForNestedLogic:
         addButtonToOpenNewLogicDesignForNestedLogic,
       _openLogicDesignFromRuleList: _openLogicDesignFromRuleList,

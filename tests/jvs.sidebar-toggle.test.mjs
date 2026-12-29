@@ -27,8 +27,25 @@ function loadScriptHooks() {
   const body = makeFakeEl();
   let center = true;
   const winListeners = {};
+  const resizeObservers = [];
+
+  class FakeResizeObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.observed = [];
+      this.disconnected = false;
+      resizeObservers.push(this);
+    }
+    observe(target) {
+      this.observed.push(target);
+    }
+    disconnect() {
+      this.disconnected = true;
+    }
+  }
 
   const { hooks, store } = loadJvsHooks({
+    ResizeObserver: FakeResizeObserver,
     addEventListener(type, fn) {
       (winListeners[type] ??= []).push(fn);
     },
@@ -55,6 +72,7 @@ function loadScriptHooks() {
     host,
     body,
     winListeners,
+    resizeObservers,
     setSidebarRight: (next) => { sidebarRight = next; },
     /** 模拟 SPA 路由切换：离开应用中心后宿主容器随 DOM 销毁 */
     setInCenter: (next) => {
@@ -155,4 +173,35 @@ test('轮询判重：按钮不重复注入', () => {
   hooks.toggleAppCenterSidebar();
   hooks.toggleAppCenterSidebar();
   assert.equal(countBtns(), 1);
+});
+
+test('ResizeObserver：侧边栏宽度/布局变化自动校准按钮位置，离开应用中心断开观察', () => {
+  const { hooks, sidebar, host, resizeObservers, setSidebarRight, setInCenter } = loadScriptHooks();
+
+  hooks.toggleAppCenterSidebar();
+  const btn = host.querySelector('.ze-side-toggle-btn');
+  assert.equal(btn.style.left, '197px');
+  assert.equal(resizeObservers.length, 1);
+  assert.ok(resizeObservers[0].observed.includes(sidebar));
+
+  setSidebarRight(260);
+  resizeObservers[0].cb();
+  assert.equal(btn.style.left, '244px', 'ResizeObserver 回调后按钮 left 应跟随侧边栏右缘（260-16）');
+
+  setInCenter(false);
+  hooks.toggleAppCenterSidebar();
+  assert.equal(resizeObservers[0].disconnected, true, '离开应用中心后应断开 ResizeObserver');
+});
+
+test('transitionend：左侧导航折叠动画结束后自动校准展开态侧边栏按钮位置', () => {
+  const { hooks, host, winListeners, setSidebarRight } = loadScriptHooks();
+
+  hooks.toggleAppCenterSidebar();
+  const btn = host.querySelector('.ze-side-toggle-btn');
+  assert.equal(btn.style.left, '197px');
+
+  setSidebarRight(160);
+  assert.ok((winListeners.transitionend || []).length > 0, '应监听 transitionend');
+  for (const fn of winListeners.transitionend || []) fn();
+  assert.equal(btn.style.left, '144px', 'transitionend 后按钮 left 应跟随侧边栏右缘（160-16）');
 });
