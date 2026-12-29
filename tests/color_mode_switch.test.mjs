@@ -578,8 +578,9 @@ test('元数据与右上角贴边角标基本契约', () => {
   const hotspot = container.children[1];
   assert.equal(hotspot.style.top, '0');
   assert.equal(hotspot.style.right, '0');
-  assert.equal(hotspot.style.width, '10px');
-  assert.equal(hotspot.style.height, '10px');
+  assert.equal(hotspot.style.width, '32px');
+  assert.equal(hotspot.style.height, '32px');
+  assert.equal(hotspot.style.borderRadius, '0 0 0 100%');
   assert.equal(hotspot.style.background, 'transparent');
   assert.equal(hotspot.style.pointerEvents, 'auto');
 
@@ -592,6 +593,12 @@ test('元数据与右上角贴边角标基本契约', () => {
   assert.equal(button.style.backgroundColor, '#18181b');
   assert.equal(button.style.color, '#ffffff');
 
+  hotspot.fire('mouseleave', { relatedTarget: null });
+  assert.equal(button.style.opacity, '0');
+  assert.equal(button.style.visibility, 'hidden');
+  assert.equal(button.style.pointerEvents, 'none');
+
+  hotspot.fire('mouseenter');
   hotspot.fire('mouseleave', { relatedTarget: button });
   assert.equal(button.style.opacity, '1');
   assert.equal(button.style.visibility, 'visible');
@@ -4296,4 +4303,677 @@ test('性能契约：未打标元素不触发 fallback hasAttribute，fg 缓存�
   sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
   sandbox.__menuCommands['切换']();
   assert.equal(fallbackAttrChecks.count, 0, `未打标元素不应调用 hasAttribute('data-11ze-fallback-*')，实际 ${fallbackAttrChecks.count}`);
+});
+
+test('APCA 极性判定：中亮强调色背景保护白字，黑字翻亮', () => {
+  const { apcaContrast, ensureApcaContrast } = loadScriptHooks();
+
+  for (const [label, bg] of [
+    ['blue-500 #3b82f6', [59, 130, 246]],
+    ['red-500 #ef4444', [239, 68, 68]],
+    ['purple-500 #a855f7', [168, 85, 247]],
+  ]) {
+    const fixed = ensureApcaContrast([0, 0, 0], bg, 65);
+    const lc = apcaContrast(fixed, bg);
+    assert.ok(lc <= -65, `${label} 上黑字应翻亮至 Lc <= -65，实际 ${lc} (${fixed})`);
+    assert.ok(fixed[0] > 180 && fixed[1] > 180 && fixed[2] > 180, `${label} 结果应为浅色，实际 ${fixed}`);
+  }
+
+  for (const [label, bodyBg] of [['亮转暗', 'rgb(255, 255, 255)'], ['暗转亮', 'rgb(13, 17, 23)']]) {
+    const whiteTextBtn = createElementStub('div');
+    whiteTextBtn.__backgroundColor = 'rgb(59, 130, 246)';
+    whiteTextBtn.__color = 'rgb(255, 255, 255)';
+
+    const blackTextBtn = createElementStub('div');
+    blackTextBtn.__backgroundColor = 'rgb(59, 130, 246)';
+    blackTextBtn.__color = 'rgb(0, 0, 0)';
+
+    const sandbox = loadScriptSandbox({ media: [whiteTextBtn, blackTextBtn] });
+    sandbox.document.body.__backgroundColor = bodyBg;
+    sandbox.__menuCommands['切换']();
+
+    assert.equal(whiteTextBtn.getAttribute('data-11ze-fallback-fg'), null, `${label} blue-500 上白字不得被改写`);
+    assert.equal(whiteTextBtn.style.getPropertyValue('color'), '', `${label} blue-500 上白字应保持原样`);
+    assert.equal(blackTextBtn.getAttribute('data-11ze-fallback-fg'), '', `${label} blue-500 上黑字应触发兜底`);
+    const nextBtnFg = parseRgbOutput(blackTextBtn.style.getPropertyValue('color')).slice(0, 3);
+    assert.ok(apcaContrast(nextBtnFg, [59, 130, 246]) <= -65, `${label} blue-500 上黑字兜底后 Lc 应 <= -65，实际 ${apcaContrast(nextBtnFg, [59, 130, 246])}`);
+  }
+});
+
+test('单色图标有效背景感知、<use>、双色保护、Wordmark 与外链 SVG img', async () => {
+  const mkSvg = (fill) => {
+    const svg = createElementStub('svg');
+    const path = createElementStub('path');
+    path.__fill = fill;
+    path.__stroke = 'none';
+    svg.appendChild(path);
+    return svg;
+  };
+  const mkDataSvg = (fill) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${fill}" d="M0 0h24v24H0z"/></svg>`)}`;
+
+  const greenBtn = createElementStub('div');
+  greenBtn.__backgroundColor = 'rgb(35, 134, 54)';
+  greenBtn.__color = 'rgb(255, 255, 255)';
+  const whiteSvgOnGreen = mkSvg('rgb(255, 255, 255)');
+  const blackSvgOnGreen = mkSvg('rgb(0, 0, 0)');
+  const whiteImgOnGreen = createElementStub('img');
+  whiteImgOnGreen.src = mkDataSvg('#ffffff');
+  const blackImgOnGreen = createElementStub('img');
+  blackImgOnGreen.src = mkDataSvg('#000000');
+  const whiteBgIconOnGreen = createElementStub('span');
+  whiteBgIconOnGreen.__backgroundImage = `url("${mkDataSvg('#ffffff')}")`;
+  whiteBgIconOnGreen.__width = '20px';
+  whiteBgIconOnGreen.__height = '20px';
+  greenBtn.appendChild(whiteSvgOnGreen);
+  greenBtn.appendChild(blackSvgOnGreen);
+  greenBtn.appendChild(whiteImgOnGreen);
+  greenBtn.appendChild(blackImgOnGreen);
+  greenBtn.appendChild(whiteBgIconOnGreen);
+
+  const monoSymbol = createElementStub('symbol');
+  monoSymbol.id = 'icon-mono';
+  const monoSymPath = createElementStub('path');
+  monoSymPath.__fill = 'rgb(255, 255, 255)';
+  monoSymPath.__stroke = 'none';
+  monoSymbol.appendChild(monoSymPath);
+
+  const colorSymbol = createElementStub('symbol');
+  colorSymbol.id = 'icon-color';
+  const colorSymPath = createElementStub('path');
+  colorSymPath.__fill = 'rgb(255, 0, 0)';
+  colorSymPath.__stroke = 'none';
+  colorSymbol.appendChild(colorSymPath);
+
+  const useMonoSvg = createElementStub('svg');
+  const useMono = createElementStub('use');
+  useMono.setAttribute('href', '#icon-mono');
+  useMonoSvg.appendChild(useMono);
+
+  const useColorSvg = createElementStub('svg');
+  const useColor = createElementStub('use');
+  useColor.setAttribute('href', '#icon-color');
+  useColorSvg.appendChild(useColor);
+
+  const useMissingSvg = createElementStub('svg');
+  const useMissing = createElementStub('use');
+  useMissing.setAttribute('href', '#icon-not-found');
+  useMissingSvg.appendChild(useMissing);
+
+  const twoToneSvg = createElementStub('svg');
+  const twoToneBg = createElementStub('rect');
+  twoToneBg.__fill = 'rgb(17, 17, 17)';
+  twoToneBg.__stroke = 'none';
+  const twoToneCheck = createElementStub('path');
+  twoToneCheck.__fill = 'rgb(255, 255, 255)';
+  twoToneCheck.__stroke = 'none';
+  twoToneSvg.appendChild(twoToneBg);
+  twoToneSvg.appendChild(twoToneCheck);
+
+  const lightSandbox = loadScriptSandbox({
+    media: [greenBtn, useMonoSvg, useColorSvg, useMissingSvg, twoToneSvg],
+  });
+  lightSandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  const origGetById = lightSandbox.document.getElementById;
+  lightSandbox.document.getElementById = (id) => {
+    if (id === 'icon-mono') return monoSymbol;
+    if (id === 'icon-color') return colorSymbol;
+    return origGetById(id);
+  };
+  lightSandbox.__menuCommands['切换']();
+
+  assert.equal(whiteSvgOnGreen.hasAttribute('data-11ze-monochrome-invert'), false, '绿底按钮内白色 SVG 不得反色');
+  assert.equal(blackSvgOnGreen.hasAttribute('data-11ze-monochrome-invert'), true, '绿底按钮内黑色 SVG 应反色变白');
+  assert.equal(whiteImgOnGreen.hasAttribute('data-11ze-monochrome-invert'), false, '绿底按钮内白色 img 不得反色');
+  assert.equal(blackImgOnGreen.hasAttribute('data-11ze-monochrome-invert'), true, '绿底按钮内黑色 img 应反色变白');
+  assert.equal(whiteBgIconOnGreen.hasAttribute('data-11ze-monochrome-invert'), false, '绿底按钮内白色 bg 图标不得反色');
+  assert.equal(useMonoSvg.hasAttribute('data-11ze-monochrome-invert'), true, '同文档单色 <use> SVG 应反色');
+  assert.equal(useColorSvg.hasAttribute('data-11ze-monochrome-invert'), false, '同文档彩色 <use> SVG 不得反色');
+  assert.equal(useMissingSvg.hasAttribute('data-11ze-monochrome-invert'), false, '目标不存在的 <use> SVG 不得反色');
+  assert.equal(twoToneSvg.hasAttribute('data-11ze-monochrome-invert'), false, '深底+白勾双色内联 SVG 不得反色');
+
+  const makeRasterImg = (src, w, h, rgb) => {
+    const img = createElementStub('img');
+    img.src = src;
+    img.complete = true;
+    img.naturalWidth = w;
+    img.naturalHeight = h;
+    img.__pixels = new Uint8ClampedArray(Math.max(1, Math.min(w, 64)) * Math.max(1, Math.min(h, 64)) * 4);
+    for (let i = 0; i < img.__pixels.length; i += 4) {
+      const isTransparent = i % 8 === 0;
+      img.__pixels[i] = rgb[0];
+      img.__pixels[i + 1] = rgb[1];
+      img.__pixels[i + 2] = rgb[2];
+      img.__pixels[i + 3] = isTransparent ? 0 : 255;
+    }
+    return img;
+  };
+  const wordmark = makeRasterImg('https://cdn.example.com/wordmark.png', 200, 40, [0, 0, 0]);
+  const bigPhoto = makeRasterImg('https://cdn.example.com/big.png', 200, 150, [0, 0, 0]);
+  const remoteSvgImg = createElementStub('img');
+  remoteSvgImg.src = 'https://cdn.example.com/mono-logo.svg';
+  remoteSvgImg.complete = true;
+  remoteSvgImg.naturalWidth = 120;
+  remoteSvgImg.naturalHeight = 32;
+
+  const drawSizes = [];
+  const createTrackingCanvasElement = (tag) => {
+    const el = createElementStub(tag);
+    if (tag === 'canvas') {
+      let lastImg = null;
+      el.getContext = () => ({
+        clearRect() {},
+        drawImage(img, _x, _y, dw, dh) {
+          lastImg = img;
+          drawSizes.push([dw, dh]);
+        },
+        getImageData(_x, _y, w, h) {
+          const data = new Uint8ClampedArray(w * h * 4);
+          for (let i = 0; i < data.length; i += 4) {
+            const isTransparent = i % 8 === 0;
+            data[i] = 0;
+            data[i + 1] = 0;
+            data[i + 2] = 0;
+            data[i + 3] = isTransparent ? 0 : 255;
+          }
+          return { data: lastImg?.__pixels?.length === data.length ? lastImg.__pixels : data };
+        },
+      });
+    }
+    return el;
+  };
+  const darkSandbox = loadScriptSandbox({
+    media: [wordmark, bigPhoto, remoteSvgImg],
+    fetchImpl: (url) => {
+      if (url === 'https://cdn.example.com/mono-logo.svg') {
+        return Promise.resolve({
+          ok: true,
+          text: () => Promise.resolve('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32"><path fill="#000000" d="M0 0h120v32H0z"/></svg>'),
+        });
+      }
+      return Promise.reject(new TypeError('Failed to fetch'));
+    },
+  });
+  const baseCreate = darkSandbox.document.createElement;
+  darkSandbox.document.createElement = (tag) => (tag === 'canvas' ? createTrackingCanvasElement(tag) : baseCreate(tag));
+  darkSandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  darkSandbox.__menuCommands['切换']();
+  const flush = () => new Promise((r) => setImmediate(r));
+  await flush();
+  await flush();
+  darkSandbox.__flushFrames();
+
+  assert.equal(wordmark.hasAttribute('data-11ze-monochrome-invert'), true, '横向单色 PNG Wordmark 应反色');
+  assert.ok(drawSizes.some(([dw, dh]) => dw <= 64 && dh <= 64), '超大边长 Wordmark 应缩放到 64px 内采样');
+  assert.equal(bigPhoto.hasAttribute('data-11ze-monochrome-invert'), false, '超大图片（min>96）不得反色');
+  assert.equal(remoteSvgImg.hasAttribute('data-11ze-monochrome-invert'), true, '外链 .svg img 应复用 fetch 拉取并反色');
+});
+
+test('ColorEngine：低透明底色双向翻转、暗色语义浅底保色度与暗色柔和投影增强', () => {
+  const { transformColor, rgbToOklch, parseColorToRgba } = loadScriptHooks();
+
+  assert.deepEqual([...transformColor([0, 0, 0], 0.05, 'bg', 'dark')], [255, 255, 255, 0.05]);
+  assert.deepEqual([...transformColor([27, 31, 35], 0.05, 'bg', 'dark')], [255, 255, 255, 0.05]);
+  assert.deepEqual([...transformColor([0, 0, 0], 0.5, 'bg', 'dark')], [0, 0, 0, 0.5]);
+
+  assert.deepEqual([...transformColor([255, 255, 255], 0.08, 'bg', 'light')], [0, 0, 0, 0.08]);
+  assert.deepEqual([...transformColor([255, 255, 255], 1, 'bg', 'light')], [255, 255, 255, 1]);
+
+  for (const [label, hex] of [
+    ['blue-50', '#eff6ff'],
+    ['blue-100', '#dbeafe'],
+    ['red-50', '#fef2f2'],
+    ['green-50', '#f0fdf4'],
+  ]) {
+    const src = parseColorToRgba(hex);
+    const out = transformColor(src, src[3], 'bg', 'dark');
+    const o = rgbToOklch(out[0], out[1], out[2]);
+    assert.ok(o.C >= 0.0125, `${label} (${hex}) 暗底色度应 >= 0.0125，实际 ${o.C.toFixed(4)} (${out})`);
+    assert.ok(o.L >= 0.21, `${label} (${hex}) 暗底亮度应 >= 0.21，实际 ${o.L.toFixed(4)} (${out})`);
+  }
+
+  const whiteOut = transformColor([255, 255, 255], 1, 'bg', 'dark');
+  const grayOut = transformColor([245, 245, 245], 1, 'bg', 'dark');
+  assert.ok(relativeLuminance(whiteOut) < 0.025, `白底应仍为紧凑深炭：${whiteOut}`);
+  assert.ok(whiteOut[0] < grayOut[0], '中性灰层次不变');
+
+  const softDarkShadow = transformColor([0, 0, 0], 0.12, 'shadow', 'dark');
+  assert.deepEqual([...softDarkShadow.slice(0, 3)], [0, 0, 0]);
+  assert.equal(softDarkShadow[3], 0.24, '暗色柔和投影 alpha 应增强为 0.24');
+  const cappedShadow = transformColor([0, 0, 0], 0.35, 'shadow', 'dark');
+  assert.equal(cappedShadow[3], 0.55, '暗色柔和投影增强上限为 0.55');
+  const strongShadow = transformColor([0, 0, 0], 0.5, 'shadow', 'dark');
+  assert.equal(strongShadow[3], 0.5, '已足够强的暗色投影保持原 alpha');
+  const lightWhiteShadow = transformColor([255, 255, 255], 0.5, 'shadow', 'dark');
+  assert.deepEqual([...lightWhiteShadow], [0, 0, 0, 0.45], '亮转暗白阴影既有行为不回归');
+  const toLightShadow = transformColor([0, 0, 0], 0.12, 'shadow', 'light');
+  assert.deepEqual([...toLightShadow], [0, 0, 0, 0.12], '暗转亮深色阴影既有行为不回归');
+});
+
+test('渐变文字与现代 CSS 语法：background-clip:text、none 通道、light-dark()、@scope、逻辑边框与 accent-color', () => {
+  const { parseColorToRgba, rewriteStyleSheetRules } = loadScriptHooks();
+
+  const oklchNone = parseColorToRgba('oklch(0.985 0 none)');
+  assert.ok(oklchNone && oklchNone[0] >= 245 && oklchNone[1] >= 245 && oklchNone[2] >= 245, `oklch(0.985 0 none) 应解析为近白，实际 ${oklchNone}`);
+  const hslNone = parseColorToRgba('hsl(none 0% 100%)');
+  assert.deepEqual([...hslNone], [255, 255, 255, 1]);
+
+  const gradRule = createRuleStub({
+    selectorText: '.grad-title',
+    declarations: {
+      'background-image': 'linear-gradient(90deg, #111111, #555555)',
+      'background-clip': 'text',
+    },
+  });
+  const darkGradCss = rewriteStyleSheetRules([gradRule], 'dark');
+  const darkStops = [...darkGradCss.matchAll(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/g)].map((m) => [+m[1], +m[2], +m[3]]);
+  assert.equal(darkStops.length, 2, `暗模式渐变文字应改写两个色标：${darkGradCss}`);
+  assert.ok(relativeLuminance(darkStops[0]) > 0.7 && relativeLuminance(darkStops[1]) > 0.5, `亮转暗渐变文字色标应翻亮：${darkGradCss}`);
+
+  const lightGradRule = createRuleStub({
+    selectorText: '.grad-title-light',
+    declarations: {
+      'background-image': 'linear-gradient(90deg, #ffffff, #cccccc)',
+      '-webkit-background-clip': 'text',
+    },
+  });
+  const lightGradCss = rewriteStyleSheetRules([lightGradRule], 'light');
+  const lightStops = [...lightGradCss.matchAll(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/g)].map((m) => [+m[1], +m[2], +m[3]]);
+  assert.equal(lightStops.length, 2, `亮模式渐变文字应改写两个色标：${lightGradCss}`);
+  assert.ok(relativeLuminance(lightStops[0]) < 0.1 && relativeLuminance(lightStops[1]) < 0.2, `暗转亮渐变文字色标应压暗：${lightGradCss}`);
+
+  const gradHeading = createElementStub('h1');
+  gradHeading.style.setProperty('background-image', 'linear-gradient(90deg, #111111, #555555)');
+  gradHeading.style.setProperty('-webkit-background-clip', 'text');
+  const gradSandbox = loadScriptSandbox({ media: [gradHeading] });
+  gradSandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  gradSandbox.__menuCommands['切换']();
+  const inlineGradStops = [...gradHeading.style.getPropertyValue('background-image').matchAll(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/g)].map((m) => [+m[1], +m[2], +m[3]]);
+  assert.equal(inlineGradStops.length, 2, '内联渐变文字应改写两个色标');
+  assert.ok(relativeLuminance(inlineGradStops[0]) > 0.7, '内联亮转暗渐变文字应翻亮');
+
+  const ldRule = createRuleStub({
+    selectorText: '.ld-box',
+    declarations: {
+      'background-color': 'light-dark(#ffffff, #1e293b)',
+      color: 'light-dark(rgb(17, 24, 39), var(--dark-fg))',
+    },
+  });
+  const ldDark = rewriteStyleSheetRules([ldRule], 'dark');
+  assert.match(ldDark, /background-color:\s*#1e293b;/, `dark 模式 light-dark 应选深分支：${ldDark}`);
+  assert.match(ldDark, /color:\s*var\(--dark-fg\);/, `dark 模式 light-dark 应选第二分支：${ldDark}`);
+  const ldLight = rewriteStyleSheetRules([ldRule], 'light');
+  assert.match(ldLight, /background-color:\s*#ffffff;/, `light 模式 light-dark 应选浅分支：${ldLight}`);
+  assert.match(ldLight, /color:\s*rgb\(17,\s*24,\s*39\);/, `light 模式 light-dark 应选第一分支：${ldLight}`);
+
+  const scopeRule = {
+    constructor: { name: 'CSSScopeRule' },
+    start: '.card',
+    end: '.content',
+    cssRules: [
+      createRuleStub({
+        selectorText: '.title',
+        declarations: {
+          color: '#111111',
+          'border-inline-start': '2px solid #d0d7de',
+          'border-block-end-color': '#e5e7eb',
+          'accent-color': '#1e3a8a',
+          'background-color': 'oklch(0.985 0 none)',
+        },
+      }),
+    ],
+  };
+  const scopeDark = rewriteStyleSheetRules([scopeRule], 'dark');
+  assert.match(scopeDark, /@scope\s*\(\.card\)\s*to\s*\(\.content\)\s*\{/, `应输出 @scope 块：${scopeDark}`);
+  assert.match(scopeDark, /border-inline-start:\s*2px solid rgb\(/, `逻辑边框简写应改写：${scopeDark}`);
+  assert.match(scopeDark, /border-block-end-color:\s*rgb\(/, `逻辑边框子属性应改写：${scopeDark}`);
+  assert.match(scopeDark, /accent-color:\s*rgb\(/, `accent-color 应改写：${scopeDark}`);
+  assert.match(scopeDark, /background-color:\s*rgb\(/, `oklch(0.985 0 none) 应改写：${scopeDark}`);
+});
+
+test('DOM 兜底切类自愈：切换 class 后撤销旧 !important、按新样式重判，不覆盖站点新写 inline 值', () => {
+  const { apcaContrast } = loadScriptHooks();
+
+  const tabItem = createElementStub('div');
+  tabItem.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  tabItem.__color = 'rgb(75, 85, 99)';
+
+  const card = createElementStub('div');
+  card.__backgroundColor = 'rgb(255, 255, 255)';
+  card.__color = 'rgb(238, 241, 244)';
+
+  const jsColored = createElementStub('div');
+  jsColored.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  jsColored.__color = 'rgb(75, 85, 99)';
+
+  const sandbox = loadScriptSandbox({ media: [tabItem, card, jsColored], autoFlushFrames: true });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(tabItem.getAttribute('data-11ze-fallback-fg'), '', '初始漏网中灰字应打上 fg 兜底标记');
+  assert.equal(tabItem.style.getPropertyPriority('color'), 'important');
+  assert.equal(card.getAttribute('data-11ze-fallback-bg'), '', '初始浅底应打上 bg 兜底标记');
+  const firstCardBg = card.style.getPropertyValue('background-color');
+  assert.equal(jsColored.getAttribute('data-11ze-fallback-fg'), '', '初始 jsColored 应打上 fg 兜底标记');
+
+  tabItem.__color = 'rgb(147, 197, 253)';
+  tabItem.setAttribute('class', 'active-tab');
+  card.__backgroundColor = 'rgb(229, 231, 235)';
+  card.setAttribute('class', 'selected-card');
+  jsColored.style.setProperty('color', 'rgb(147, 197, 253)', '');
+  jsColored.__color = 'rgb(147, 197, 253)';
+  jsColored.setAttribute('class', 'js-updated');
+
+  const obs = sandbox.__observers[0];
+  obs.callback([
+    { type: 'attributes', attributeName: 'class', target: tabItem },
+    { type: 'attributes', attributeName: 'class', target: card },
+    { type: 'attributes', attributeName: 'class', target: jsColored },
+  ]);
+
+  assert.equal(tabItem.getAttribute('data-11ze-fallback-fg'), null, '切类变高对比浅色后应移除 fg 兜底标记');
+  assert.equal(tabItem.style.getPropertyValue('color'), '', '切类变高对比浅色后应清除旧 !important 内联 color');
+  assert.equal(card.getAttribute('data-11ze-fallback-bg'), '', '切类变为另一浅灰底后应重新打上 bg 兜底标记');
+  assert.notEqual(card.style.getPropertyValue('background-color'), firstCardBg, '新浅灰底应产生新的兜底背景色');
+  const nextJsColor = jsColored.style.getPropertyValue('color');
+  assert.ok(nextJsColor && nextJsColor !== '', '站点通过 JS 新写入的 inline color 不得被清空');
+  assert.equal(jsColored.getAttribute('data-11ze-fallback-fg'), null, '站点新写入高对比浅色后应移除旧 fg 兜底标记');
+  const nextJsRgb = parseRgbOutput(nextJsColor).slice(0, 3);
+  assert.ok(Math.abs(apcaContrast(nextJsRgb, [16, 16, 16])) >= 60, `站点新写入的高对比蓝字应保持可读：${nextJsColor}`);
+  assert.deepEqual(nextJsRgb, [147, 197, 253], '站点新写入的高对比 inline color 应原样保留');
+});
+
+test('DOM 兜底延迟与 CORS 样式表自愈：镜像注入后撤销旧 !important 兜底', async () => {
+  const flush = () => new Promise((r) => setImmediate(r));
+  const corsLink = createElementStub('link');
+  corsLink.rel = 'stylesheet';
+  corsLink.href = 'https://cdn.example.com/theme.css';
+  const corsSheet = {
+    href: 'https://cdn.example.com/theme.css',
+    ownerNode: corsLink,
+    get cssRules() { throw new DOMException('SecurityError', 'SecurityError'); },
+  };
+  const label = createElementStub('p');
+  label.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  label.__color = 'rgb(75, 85, 99)';
+
+  const sandbox = loadScriptSandbox({
+    media: [label],
+    styleSheets: [corsSheet],
+    autoFlushFrames: true,
+    fetchImpl: (url) => {
+      if (url === corsSheet.href) {
+        return Promise.resolve({
+          ok: true,
+          text: () => Promise.resolve('.later { color: #333333; }'),
+        });
+      }
+      return Promise.reject(new TypeError('Failed to fetch'));
+    },
+  });
+  sandbox.document.head.appendChild(corsLink);
+  sandbox.CSSStyleSheet = class {
+    replaceSync() {
+      this.cssRules = [createRuleStub({ selectorText: '.later', declarations: { color: '#333333' } })];
+    }
+  };
+  const origCs = sandbox.getComputedStyle;
+  sandbox.getComputedStyle = (el) => {
+    const res = origCs(el);
+    if (el === label) {
+      const hasMirror = sandbox.document.head.querySelectorAll('style[data-11ze-mirror]').length > 0;
+      res.color = hasMirror ? 'rgb(218, 218, 218)' : 'rgb(75, 85, 99)';
+    }
+    return res;
+  };
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+
+  sandbox.__menuCommands['切换']();
+  assert.equal(label.getAttribute('data-11ze-fallback-fg'), '', 'CORS 样式表到达前应打上 fg 兜底');
+
+  await flush();
+  await flush();
+  sandbox.__flushFrames();
+
+  assert.equal(label.getAttribute('data-11ze-fallback-fg'), null, 'CORS 镜像注入后应撤销 fg 兜底标记');
+  assert.equal(label.style.getPropertyValue('color'), '', 'CORS 镜像注入后应清除旧 !important 内联 color');
+});
+
+test('DOM 兜底切类过渡冻结：带 transition 元素重判时不读到旧兜底起始帧', () => {
+  const hasFreezeStyle = (head) => head.querySelectorAll('style').some((s) => /transition:\s*none\s*!important/.test(s.textContent || ''));
+  const item = createElementStub('p');
+  item.__backgroundColor = 'rgba(0, 0, 0, 0)';
+  item.__color = 'rgb(75, 85, 99)';
+
+  const sandbox = loadScriptSandbox({ media: [item], autoFlushFrames: true });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  const origGcs = sandbox.getComputedStyle;
+  let switched = false;
+  sandbox.getComputedStyle = (el) => {
+    const base = origGcs(el);
+    if (el === item && switched) {
+      return {
+        ...base,
+        color: hasFreezeStyle(sandbox.document.head) ? 'rgb(75, 85, 99)' : 'rgb(200, 206, 213)',
+      };
+    }
+    return base;
+  };
+
+  sandbox.__menuCommands['切换']();
+  assert.equal(item.getAttribute('data-11ze-fallback-fg'), '', '初始应打上 fg 兜底');
+
+  switched = true;
+  item.setAttribute('class', 're-themed');
+  sandbox.__observers[0].callback([{ type: 'attributes', attributeName: 'class', target: item }]);
+
+  assert.equal(item.getAttribute('data-11ze-fallback-fg'), '', '冻结过渡后应按新暗灰字重新打上 fg 兜底');
+  assert.equal(item.style.getPropertyPriority('color'), 'important', '冻结过渡后应重新写入 !important 颜色');
+  assert.equal(hasFreezeStyle(sandbox.document.head), false, '重判完成后不得残留冻结样式');
+});
+
+test('SVG <use> 样式继承、Shadow DOM 查找与链式 <use> 展开', () => {
+  const symInherit = createElementStub('symbol');
+  symInherit.id = 'sym-inherit';
+  const inheritPath = createElementStub('path');
+  inheritPath.__fill = 'rgb(0, 0, 0)';
+  inheritPath.__stroke = 'none';
+  symInherit.appendChild(inheritPath);
+
+  const symCurrentColor = createElementStub('symbol');
+  symCurrentColor.id = 'sym-cc';
+  const ccPath = createElementStub('path');
+  ccPath.setAttribute('fill', 'currentColor');
+  ccPath.__fill = 'rgb(0, 0, 0)';
+  ccPath.__stroke = 'none';
+  symCurrentColor.appendChild(ccPath);
+
+  const symColor = createElementStub('symbol');
+  symColor.id = 'sym-color';
+  const colorPath = createElementStub('path');
+  colorPath.setAttribute('fill', 'rgb(255, 0, 0)');
+  colorPath.__fill = 'rgb(255, 0, 0)';
+  colorPath.__stroke = 'none';
+  symColor.appendChild(colorPath);
+
+  const useMid = createElementStub('use');
+  useMid.id = 'use-mid';
+  useMid.setAttribute('href', '#sym-color');
+
+  const redHostSvg = createElementStub('svg');
+  redHostSvg.setAttribute('fill', 'rgb(255, 0, 0)');
+  redHostSvg.__fill = 'rgb(255, 0, 0)';
+  redHostSvg.__stroke = 'none';
+  const redUse = createElementStub('use');
+  redUse.setAttribute('href', '#sym-inherit');
+  redHostSvg.appendChild(redUse);
+
+  const whiteHostSvg = createElementStub('svg');
+  whiteHostSvg.style.setProperty('color', 'rgb(255, 255, 255)');
+  whiteHostSvg.__color = 'rgb(255, 255, 255)';
+  whiteHostSvg.__fill = 'none';
+  whiteHostSvg.__stroke = 'none';
+  const whiteUse = createElementStub('use');
+  whiteUse.setAttribute('href', '#sym-cc');
+  whiteHostSvg.appendChild(whiteUse);
+
+  const chainedSvg = createElementStub('svg');
+  const chainedUse = createElementStub('use');
+  chainedUse.setAttribute('href', '#use-mid');
+  chainedSvg.appendChild(chainedUse);
+
+  const shadowSym = createElementStub('symbol');
+  shadowSym.id = 'shadow-mono';
+  const shadowPath = createElementStub('path');
+  shadowPath.setAttribute('fill', '#000000');
+  shadowPath.__fill = 'rgb(0, 0, 0)';
+  shadowPath.__stroke = 'none';
+  shadowSym.appendChild(shadowPath);
+
+  const shadowHost = createElementStub('div');
+  const shadowRoot = {
+    host: shadowHost,
+    children: [],
+    styleSheets: [],
+    adoptedStyleSheets: [],
+    getElementById: (id) => (id === 'shadow-mono' ? shadowSym : null),
+    querySelectorAll: () => [],
+    appendChild(node) { this.children.push(node); node.parentNode = this; return node; },
+  };
+  shadowHost.shadowRoot = shadowRoot;
+  const shadowSvg = createElementStub('svg');
+  const shadowUse = createElementStub('use');
+  shadowUse.setAttribute('href', '#shadow-mono');
+  shadowUse.getRootNode = () => shadowRoot;
+  shadowSvg.appendChild(shadowUse);
+  shadowRoot.appendChild(shadowSvg);
+
+  const sandbox = loadScriptSandbox({
+    media: [redHostSvg, whiteHostSvg, chainedSvg, shadowHost],
+  });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  const origGetById = sandbox.document.getElementById;
+  sandbox.document.getElementById = (id) => {
+    if (id === 'sym-inherit') return symInherit;
+    if (id === 'sym-cc') return symCurrentColor;
+    if (id === 'sym-color') return symColor;
+    if (id === 'use-mid') return useMid;
+    return origGetById(id);
+  };
+
+  sandbox.__menuCommands['切换']();
+
+  assert.equal(redHostSvg.hasAttribute('data-11ze-monochrome-invert'), false, '引用红色宿主 fill 的 sprite 图标应判彩色不反色');
+  assert.equal(whiteHostSvg.hasAttribute('data-11ze-monochrome-invert'), false, '引用白色宿主 currentColor 的 sprite 图标在亮转暗下不应反色');
+  assert.equal(chainedSvg.hasAttribute('data-11ze-monochrome-invert'), false, '链式 <use> 指向彩色 symbol 不应反色');
+  assert.equal(shadowSvg.hasAttribute('data-11ze-monochrome-invert'), true, 'ShadowRoot 内同根 <use> 单色图标应反色');
+});
+
+test('外链 SVG img 相对路径解析、fetch 失败撤标与 SVG/IMG 自身背景感知', async () => {
+  const flush = () => new Promise((r) => setImmediate(r));
+  const relImg = createElementStub('img');
+  relImg.setAttribute('src', '/icons/brand.svg');
+  relImg.src = 'https://example.com/icons/brand.svg';
+  relImg.complete = true;
+  relImg.naturalWidth = 40;
+  relImg.naturalHeight = 40;
+
+  const swapImg = createElementStub('img');
+  swapImg.src = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000000" d="M0 0h24v24H0z"/></svg>')}`;
+
+  const greenBgSvg = createElementStub('svg');
+  greenBgSvg.__backgroundColor = 'rgb(35, 134, 54)';
+  const greenSvgPath = createElementStub('path');
+  greenSvgPath.__fill = 'rgb(255, 255, 255)';
+  greenSvgPath.__stroke = 'none';
+  greenBgSvg.appendChild(greenSvgPath);
+
+  const sandbox = loadScriptSandbox({
+    media: [relImg, swapImg, greenBgSvg],
+    autoFlushFrames: true,
+    fetchImpl: (url) => {
+      if (url === 'https://example.com/icons/brand.svg') {
+        return Promise.resolve({
+          ok: true,
+          text: () => Promise.resolve('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path fill="#000000" d="M0 0h40v40H0z"/></svg>'),
+        });
+      }
+      return Promise.reject(new TypeError('CORS blocked'));
+    },
+  });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+  await flush();
+  await flush();
+  sandbox.__flushFrames();
+
+  assert.equal(relImg.hasAttribute('data-11ze-monochrome-invert'), true, '相对路径解析后为 https 的 .svg img 应走 fetch 反色');
+  assert.equal(swapImg.hasAttribute('data-11ze-monochrome-invert'), true, '初始黑色单色 SVG img 应反色');
+
+  swapImg.setAttribute('src', '/icons/broken.svg');
+  swapImg.src = 'https://example.com/icons/broken.svg';
+  sandbox.__observers[0].callback([{ type: 'attributes', attributeName: 'src', target: swapImg }]);
+  await flush();
+  await flush();
+  sandbox.__flushFrames();
+
+  assert.equal(swapImg.hasAttribute('data-11ze-monochrome-invert'), false, '外链 SVG fetch 失败后应触发重扫并撤回旧反色标记');
+
+  const lightSandbox = loadScriptSandbox({ media: [greenBgSvg] });
+  lightSandbox.document.body.__backgroundColor = 'rgb(13, 17, 23)';
+  lightSandbox.__menuCommands['切换']();
+  assert.equal(greenBgSvg.hasAttribute('data-11ze-monochrome-invert'), false, '自身为绿底的白色 SVG 在暗转亮下不得反色');
+});
+
+test('CSS 现代边界：逻辑边框 pending 简写、/ none alpha、畸形 light-dark 与 background var() text', () => {
+  const { parseColorToRgba, rewriteStyleSheetRules } = loadScriptHooks();
+
+  const noneAlpha = parseColorToRgba('oklch(0.985 0 none / none)');
+  assert.ok(noneAlpha && noneAlpha[0] >= 245 && noneAlpha[3] === 0, `oklch / none alpha 应解析为 alpha=0 近白，实际 ${noneAlpha}`);
+
+  const malformedLd = rewriteStyleSheetRules(
+    [createRuleStub({ selectorText: '.bad-ld', declarations: { color: 'light-dark(#fff, )' } })],
+    'dark',
+  );
+  assert.doesNotMatch(malformedLd, /color:\s*;/, `畸形 light-dark 不得输出空属性值：${malformedLd}`);
+
+  const createPendingRule = (selectorText, emptyLonghands, shorthandName, shorthandVal) => {
+    const style = createStyleDeclarationStub();
+    const origGetVal = style.getPropertyValue;
+    for (const k of emptyLonghands) style.setProperty(k, 'placeholder');
+    return {
+      type: 1,
+      selectorText,
+      style: new Proxy(style, {
+        get(target, prop) {
+          if (prop === 'getPropertyValue') {
+            return (name) => {
+              if (name === shorthandName) return shorthandVal;
+              if (emptyLonghands.includes(name)) return '';
+              return origGetVal(name);
+            };
+          }
+          return target[prop];
+        },
+      }),
+    };
+  };
+
+  const blockCss = rewriteStyleSheetRules(
+    [createPendingRule('.blk', ['border-block-start-color', 'border-block-end-color'], 'border-block-color', 'var(--bd)')],
+    'dark',
+  );
+  assert.match(blockCss, /border-block-color:\s*var\(--11ze-bd--bd,\s*var\(--bd\)\)/, `border-block-color pending 简写应改写：${blockCss}`);
+
+  const inlineCss = rewriteStyleSheetRules(
+    [createPendingRule('.inl', ['border-inline-start-color', 'border-inline-end-color'], 'border-inline-color', 'var(--bd)')],
+    'dark',
+  );
+  assert.match(inlineCss, /border-inline-color:\s*var\(--11ze-bd--bd,\s*var\(--bd\)\)/, `border-inline-color pending 简写应改写：${inlineCss}`);
+
+  const clipTextPending = rewriteStyleSheetRules(
+    [createPendingRule('.clip-var', ['background-image'], 'background', 'linear-gradient(90deg, var(--a), var(--b)) text')],
+    'dark',
+  );
+  assert.match(clipTextPending, /--11ze-fg--a/, `background var() text 简写应按 fg 改写 --a：${clipTextPending}`);
+  assert.match(clipTextPending, /--11ze-fg--b/, `background var() text 简写应按 fg 改写 --b：${clipTextPending}`);
 });

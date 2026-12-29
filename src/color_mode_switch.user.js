@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         亮暗色切换
 // @namespace    https://github.com/11ze
-// @version      0.3.6
-// @description  2026-12-25 升级双向动态 OKLCH 改色引擎：引入 APCA-W3 感知对比度闭环与有效背景合成、CSS Color 4 半变量颜色函数解析（Tailwind v3 等）、零模糊 box-shadow 语义分层与保留背景边框保护；保留 CSSOM 镜像、CSS 变量三角色分身、双向单色图标与右上角纯平四分之一圆贴边角标
+// @version      0.3.7
+// @description  2026-12-29 优化亮暗色显示效果：修复 APCA 极性判定保护中亮强调色白字、单色图标按有效背景反色并支持 <use>/横向 Wordmark/外链 SVG img、低透明底色双向翻转与暗色语义浅底保色度/柔和投影增强、渐变文字与 modern CSS（none 通道/light-dark/@scope/逻辑边框/accent-color），以及 DOM 兜底切类自愈；保留 CSSOM 镜像、CSS 变量三角色分身、子 iframe 协同与右上角纯平四分之一圆贴边角标
 // @author       11ze
 // @match        *://*/*
 // @run-at       document-start
@@ -35,7 +35,7 @@
   const VIDEO_OVERLAY_SELECTOR = '.web-player-danmaku, .danmaku-item-container, .bpx-player-dm-wrap, .bpx-player-dm-root, .bilibili-player-video-danmaku, .dplayer-danmaku, .art-danmuku';
   const VIDEO_OVERLAY_HINT_RE = /danmak|dm-|danmuk/i;
   const VIDEO_OVERLAY_RULE_RE = /\.(?:bili-danmaku-x-[a-z0-9_-]*|web-player-danmaku|danmaku-item-container|bpx-player-dm-[a-z0-9_-]*|bilibili-player-video-danmaku|dplayer-danmaku|art-danmuku)(?=$|[\s:.[>+~])/i;
-  const INLINE_COLOR_STYLE_RE = /(?:^|[;\s])(?:background|color|fill|stroke|border|outline|box-shadow|text-shadow|caret-color|text-decoration-color|text-emphasis-color|-webkit-text-fill-color|-webkit-text-stroke-color|stop-color|flood-color|column-rule|scrollbar-color|--)/i;
+  const INLINE_COLOR_STYLE_RE = /(?:^|[;\s])(?:background|color|fill|stroke|border|outline|box-shadow|text-shadow|caret-color|text-decoration-color|text-emphasis-color|accent-color|-webkit-text-fill-color|-webkit-text-stroke-color|stop-color|flood-color|column-rule|scrollbar-color|--)/i;
   const BORDER_SIDES = [['top', 'Top'], ['right', 'Right'], ['bottom', 'Bottom'], ['left', 'Left']];
   const DOM_CHUNK_SIZE = 256;
   const DOM_FRAME_BUDGET_MS = 12;
@@ -262,6 +262,8 @@
   const FG_FALLBACK_CACHE = createRingCache(2048);
   const BD_FALLBACK_CACHE = createRingCache(1024);
   const EMPTY_ARRAY = Object.freeze([]);
+  const WHITE_RGB = Object.freeze([255, 255, 255]);
+  const BLACK_RGB = Object.freeze([0, 0, 0]);
   const RGB_INT_KEY_STRIDE = 16777216;
 
   function cacheSet(map, key, value, limit) {
@@ -341,6 +343,10 @@
     return result;
   }
 
+  function preferLightTextOnBg(bgRgb) {
+    return Math.abs(apcaContrast(WHITE_RGB, bgRgb)) > Math.abs(apcaContrast(BLACK_RGB, bgRgb));
+  }
+
   function ensureApcaContrast(fgRgb, bgRgb, minLc) {
     const pairKey = rgbPairKey(fgRgb, bgRgb);
     const cacheKey = pairKey >= 0 ? (minLc === 65 ? pairKey : `${pairKey}|${minLc}`) : null;
@@ -348,13 +354,12 @@
       const hit = ENSURE_APCA_CACHE.get(cacheKey);
       if (hit !== undefined) return [hit[0], hit[1], hit[2]];
     }
-    const bgOklch = rgbToOklchCached(bgRgb[0], bgRgb[1], bgRgb[2]);
-    const wantLighter = bgOklch.L < 0.55;
     const current = apcaContrast(fgRgb, bgRgb);
-    if (wantLighter ? current <= -minLc : current >= minLc) {
+    if (Math.abs(current) >= minLc) {
       if (cacheKey !== null) ENSURE_APCA_CACHE.set(cacheKey, Object.freeze([fgRgb[0], fgRgb[1], fgRgb[2]]));
       return [fgRgb[0], fgRgb[1], fgRgb[2]];
     }
+    const wantLighter = preferLightTextOnBg(bgRgb);
     const { L, C, H } = rgbToOklchCached(fgRgb[0], fgRgb[1], fgRgb[2]);
     const chromaSteps = [C, C * 0.4, 0];
     let result = wantLighter ? [255, 255, 255] : [0, 0, 0];
@@ -499,6 +504,7 @@
   function parseAlphaToken(token) {
     if (!token) return 1;
     const text = token.trim();
+    if (text.toLowerCase() === 'none') return 0;
     if (text.endsWith('%')) {
       const value = Number.parseFloat(text);
       return Number.isFinite(value) ? clamp01(value / 100) : NaN;
@@ -509,12 +515,17 @@
 
   function parseHueToken(token) {
     const text = token.trim().toLowerCase();
+    if (text === 'none') return 0;
     const num = Number.parseFloat(text);
     if (!Number.isFinite(num)) return NaN;
     if (text.endsWith('turn')) return num * 360;
     if (text.endsWith('rad')) return (num * 180) / Math.PI;
     if (text.endsWith('grad')) return num * 0.9;
     return num;
+  }
+
+  function parseChannelNum(token) {
+    return token === 'none' ? 0 : Number.parseFloat(token);
   }
 
   function splitColorArgs(body) {
@@ -642,23 +653,26 @@
     const { parts, alpha } = parsed;
 
     if (fn === 'rgb' || fn === 'rgba') {
-      const r = parts[0].endsWith('%') ? clamp01(Number.parseFloat(parts[0]) / 100) * 255 : Math.max(0, Math.min(255, Math.round(Number.parseFloat(parts[0]))));
-      const g = parts[1].endsWith('%') ? clamp01(Number.parseFloat(parts[1]) / 100) * 255 : Math.max(0, Math.min(255, Math.round(Number.parseFloat(parts[1]))));
-      const b = parts[2].endsWith('%') ? clamp01(Number.parseFloat(parts[2]) / 100) * 255 : Math.max(0, Math.min(255, Math.round(Number.parseFloat(parts[2]))));
+      const r0 = parseChannelNum(parts[0]);
+      const g0 = parseChannelNum(parts[1]);
+      const b0 = parseChannelNum(parts[2]);
+      const r = parts[0].endsWith('%') ? clamp01(r0 / 100) * 255 : Math.max(0, Math.min(255, Math.round(r0)));
+      const g = parts[1].endsWith('%') ? clamp01(g0 / 100) * 255 : Math.max(0, Math.min(255, Math.round(g0)));
+      const b = parts[2].endsWith('%') ? clamp01(b0 / 100) * 255 : Math.max(0, Math.min(255, Math.round(b0)));
       return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? [r, g, b, alpha] : null;
     }
     if (fn === 'hsl' || fn === 'hsla') {
       const h = parseHueToken(parts[0]);
-      const s = Number.parseFloat(parts[1]) / 100;
-      const l = Number.parseFloat(parts[2]) / 100;
+      const s = parseChannelNum(parts[1]) / 100;
+      const l = parseChannelNum(parts[2]) / 100;
       if (!Number.isFinite(h) || !Number.isFinite(s) || !Number.isFinite(l)) return null;
       const [r, g, b] = hslToRgb(h, s, l);
       return [r, g, b, alpha];
     }
     if (fn === 'color') {
-      const c0 = Number.parseFloat(parts[0]);
-      const c1 = Number.parseFloat(parts[1]);
-      const c2 = Number.parseFloat(parts[2]);
+      const c0 = parseChannelNum(parts[0]);
+      const c1 = parseChannelNum(parts[1]);
+      const c2 = parseChannelNum(parts[2]);
       if (!Number.isFinite(c0) || !Number.isFinite(c1) || !Number.isFinite(c2)) return null;
       return [
         Math.round(clamp01(parts[0].endsWith('%') ? c0 / 100 : c0) * 255),
@@ -668,33 +682,33 @@
       ];
     }
     if (fn === 'oklch') {
-      const L = Number.parseFloat(parts[0]) / (parts[0].endsWith('%') ? 100 : 1);
-      const C = parts[1].endsWith('%') ? (Number.parseFloat(parts[1]) / 100) * 0.4 : Number.parseFloat(parts[1]);
+      const L = parseChannelNum(parts[0]) / (parts[0].endsWith('%') ? 100 : 1);
+      const C = parts[1].endsWith('%') ? (parseChannelNum(parts[1]) / 100) * 0.4 : parseChannelNum(parts[1]);
       const H = parseHueToken(parts[2]);
       if (!Number.isFinite(L) || !Number.isFinite(C) || !Number.isFinite(H)) return null;
       const [r, g, b] = oklchToRgb(L, C, H);
       return [r, g, b, alpha];
     }
     if (fn === 'oklab') {
-      const L = Number.parseFloat(parts[0]) / (parts[0].endsWith('%') ? 100 : 1);
-      const a = parts[1].endsWith('%') ? (Number.parseFloat(parts[1]) / 100) * 0.4 : Number.parseFloat(parts[1]);
-      const b = parts[2].endsWith('%') ? (Number.parseFloat(parts[2]) / 100) * 0.4 : Number.parseFloat(parts[2]);
+      const L = parseChannelNum(parts[0]) / (parts[0].endsWith('%') ? 100 : 1);
+      const a = parts[1].endsWith('%') ? (parseChannelNum(parts[1]) / 100) * 0.4 : parseChannelNum(parts[1]);
+      const b = parts[2].endsWith('%') ? (parseChannelNum(parts[2]) / 100) * 0.4 : parseChannelNum(parts[2]);
       if (!Number.isFinite(L) || !Number.isFinite(a) || !Number.isFinite(b)) return null;
       const [r, g, bVal] = oklabToRgb(L, a, b);
       return [r, g, bVal, alpha];
     }
     if (fn === 'lch') {
-      const L = Number.parseFloat(parts[0]) / 100;
-      const C = parts[1].endsWith('%') ? (Number.parseFloat(parts[1]) / 100) * 0.3 : (Number.parseFloat(parts[1]) / 150) * 0.4;
+      const L = parseChannelNum(parts[0]) / 100;
+      const C = parts[1].endsWith('%') ? (parseChannelNum(parts[1]) / 100) * 0.3 : (parseChannelNum(parts[1]) / 150) * 0.4;
       const H = parseHueToken(parts[2]);
       if (!Number.isFinite(L) || !Number.isFinite(C) || !Number.isFinite(H)) return null;
       const [r, g, b] = oklchToRgb(clamp01(L), Math.max(0, C), H);
       return [r, g, b, alpha];
     }
     if (fn === 'lab') {
-      const L = Number.parseFloat(parts[0]) / 100;
-      const a = (Number.parseFloat(parts[1]) / 125) * 0.4;
-      const b = (Number.parseFloat(parts[2]) / 125) * 0.4;
+      const L = parseChannelNum(parts[0]) / 100;
+      const a = (parseChannelNum(parts[1]) / 125) * 0.4;
+      const b = (parseChannelNum(parts[2]) / 125) * 0.4;
       if (!Number.isFinite(L) || !Number.isFinite(a) || !Number.isFinite(b)) return null;
       const [r, g, bVal] = oklabToRgb(clamp01(L), a, b);
       return [r, g, bVal, alpha];
@@ -761,7 +775,7 @@
     if (role !== 'shadow' && isByteInt(rgb[0]) && isByteInt(rgb[1]) && isByteInt(rgb[2])) {
       const roleCode = role === 'bg' ? 0 : (role === 'fg' ? 1 : (role === 'bd' ? 2 : -1));
       if (roleCode !== -1) {
-        const lowAlpha = (role === 'bd' && alpha < 0.5) ? 1 : 0;
+        const lowAlpha = ((role === 'bd' && alpha < 0.5) || (role === 'bg' && alpha <= 0.25)) ? 1 : 0;
         rgbKey = ((target === 'dark' ? 1 : 0) << 27) | (roleCode << 25) | (lowAlpha << 24) | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
         const hit = TRANSFORM_RGB_CACHE.get(rgbKey);
         if (hit !== undefined) return [hit[0], hit[1], hit[2], alpha];
@@ -780,6 +794,7 @@
 
     if (target === 'light') {
       if (role === 'bg') {
+        if (alpha <= 0.25 && L >= 0.75 && C < 0.04) return [0, 0, 0, alpha];
         if (L >= 0.78 || isVividAccent(oklch)) return [rgb[0], rgb[1], rgb[2], alpha];
         let newL;
         if (L <= 0.19) newL = lerp(1.0, 0.992, L / 0.19);
@@ -808,10 +823,16 @@
       }
     } else {
       if (role === 'bg') {
+        if (alpha <= 0.25 && L <= 0.35 && C < 0.04) return [255, 255, 255, alpha];
         if (L <= 0.42 || isVividAccent(oklch)) return [rgb[0], rgb[1], rgb[2], alpha];
         let newL;
         if (L >= 0.90) newL = lerp(0.245, 0.175, (L - 0.90) / 0.10);
         else newL = lerp(0.36, 0.245, (L - 0.42) / 0.48);
+        if (C > 0.010) {
+          const nextC = Math.min(0.065, Math.max(C * 0.65, lerp(0.010, 0.042, (C - 0.010) / 0.03)));
+          const nextL = Math.max(newL, 0.215);
+          return [...oklchToRgb(nextL, nextC, H), alpha];
+        }
         return [...oklchToRgb(newL, C * 0.45, H), alpha];
       }
       if (role === 'fg') {
@@ -831,6 +852,9 @@
       }
       if (role === 'shadow') {
         if (L > 0.6) return [0, 0, 0, Math.min(0.45, alpha)];
+        if (alpha > 0.02 && alpha < 0.4) {
+          return [rgb[0], rgb[1], rgb[2], Math.min(0.55, Number((alpha * 2).toFixed(3)))];
+        }
         return [rgb[0], rgb[1], rgb[2], alpha];
       }
     }
@@ -849,13 +873,15 @@
   const BG_PROPS = new Set(['background', 'background-color', 'background-image']);
   const FG_PROPS = new Set([
     'color', 'fill', 'stroke', 'caret-color', 'text-decoration-color',
-    'text-emphasis-color', '-webkit-text-fill-color', '-webkit-text-stroke-color',
+    'text-emphasis-color', 'accent-color', '-webkit-text-fill-color', '-webkit-text-stroke-color',
     'stop-color', 'flood-color',
   ]);
   const BD_PROPS = new Set([
     'border', 'border-color', 'border-top', 'border-right', 'border-bottom', 'border-left',
     'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
     'border-block', 'border-block-color', 'border-inline', 'border-inline-color',
+    'border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end',
+    'border-block-start-color', 'border-block-end-color', 'border-inline-start-color', 'border-inline-end-color',
     'outline', 'outline-color', 'column-rule', 'column-rule-color',
   ]);
   const SHADOW_PROPS = new Set(['box-shadow', 'text-shadow']);
@@ -869,6 +895,10 @@
     ['border-right-color', ['border', 'border-color', 'border-right']],
     ['border-bottom-color', ['border', 'border-color', 'border-bottom']],
     ['border-left-color', ['border', 'border-color', 'border-left']],
+    ['border-block-start-color', ['border', 'border-color', 'border-block', 'border-block-color', 'border-block-start']],
+    ['border-block-end-color', ['border', 'border-color', 'border-block', 'border-block-color', 'border-block-end']],
+    ['border-inline-start-color', ['border', 'border-color', 'border-inline', 'border-inline-color', 'border-inline-start']],
+    ['border-inline-end-color', ['border', 'border-color', 'border-inline', 'border-inline-color', 'border-inline-end']],
     ['outline-color', ['outline']],
     ['column-rule-color', ['column-rule']],
   ]);
@@ -882,7 +912,7 @@
   const RECURSE_FN_NAMES = new Set([
     'linear-gradient', 'radial-gradient', 'conic-gradient',
     'repeating-linear-gradient', 'repeating-radial-gradient', 'repeating-conic-gradient',
-    'color-mix', 'light-dark',
+    'color-mix',
   ]);
   const VAR_PREFIX = { bg: '--11ze-bg', fg: '--11ze-fg', bd: '--11ze-bd', shadow: '--11ze-bd' };
 
@@ -1079,8 +1109,15 @@
     return (code >= CH_UPPER_A && code <= CH_UPPER_Z) || (code >= CH_LOWER_A && code <= CH_LOWER_Z);
   }
 
+  function rewriteLightDarkFunction(inner, target) {
+    const [lightArg, darkArg] = splitTopLevelFirstComma(inner);
+    if (!lightArg || !darkArg) return null;
+    return target === 'dark' ? darkArg : lightArg;
+  }
+
   function rewriteFunctionCall(word, lower, inner, role, target) {
     if (lower === 'var') return rewriteVarFunction(inner, role, target);
+    if (lower === 'light-dark') return rewriteLightDarkFunction(inner, target);
     if (COLOR_FN_NAMES.has(lower)) return rewriteColorFunction(lower, inner, role, target);
     if (!RECURSE_FN_NAMES.has(lower)) return null;
     const nextInner = rewriteValueColors(inner, role, target);
@@ -1378,6 +1415,20 @@
     return re.test(rawValue) ? target : rawValue;
   }
 
+  function isBackgroundClipText(style, rawBgValue) {
+    const clip = style.getPropertyValue('background-clip') || style.getPropertyValue('-webkit-background-clip');
+    if (clip && /\btext\b/i.test(clip)) return true;
+    return Boolean(rawBgValue && /(?:^|[\s/])text(?=$|[\s,])/i.test(rawBgValue));
+  }
+
+  function resolveEffectivePropRole(prop, hasClipTextBg, isThumbSelector) {
+    const role = getPropertyRole(prop);
+    if (!role) return null;
+    if (hasClipTextBg && (prop === 'background' || prop === 'background-image')) return 'fg';
+    if (isThumbSelector && (prop === 'background' || prop === 'background-color')) return 'fg';
+    return role;
+  }
+
   function rewriteStyleDeclarations(style, target, selectorText) {
     const length = style.length ?? 0;
     if (length === 0) return EMPTY_ARRAY;
@@ -1412,6 +1463,7 @@
     let pendingShorthands = null;
     let bgColorVal = '';
     let bgVal = '';
+    let bgImageVal = '';
 
     for (let i = 0; i < length; i++) {
       const prop = style[i];
@@ -1429,6 +1481,7 @@
       }
       if (prop === 'background-color') bgColorVal = rawValue;
       else if (prop === 'background') bgVal = rawValue;
+      else if (prop === 'background-image') bgImageVal = rawValue;
       if (!entries) entries = [];
       entries.push({ prop, rawValue, isCustom });
     }
@@ -1437,8 +1490,9 @@
 
     const output = [];
     const hasBgEntry = bgColorVal !== '' || bgVal !== '';
-    const isThumbSelector = hasBgEntry ? SCROLLBAR_THUMB_SELECTOR.test(selectorText) : false;
-    const keptStaticBg = hasBgEntry && !isThumbSelector ? resolveKeptStaticBg(bgColorVal, bgVal, target) : null;
+    const hasClipTextBg = (bgVal !== '' || bgImageVal !== '') ? isBackgroundClipText(style, bgVal) : false;
+    const isThumbSelector = hasBgEntry && !hasClipTextBg ? SCROLLBAR_THUMB_SELECTOR.test(selectorText) : false;
+    const keptStaticBg = hasBgEntry && !isThumbSelector && !hasClipTextBg ? resolveKeptStaticBg(bgColorVal, bgVal, target) : null;
 
     if (entries) {
       for (let i = 0; i < entries.length; i++) {
@@ -1466,9 +1520,8 @@
           }
           continue;
         }
-        let role = getPropertyRole(prop);
+        const role = resolveEffectivePropRole(prop, hasClipTextBg, isThumbSelector);
         if (!role) continue;
-        if (isThumbSelector && (prop === 'background' || prop === 'background-color')) role = 'fg';
 
         if (keptStaticBg && role === 'fg' && hasReadableContrastOnKeptBg(rawValue, keptStaticBg)) {
           const priority = style.getPropertyPriority(prop);
@@ -1495,9 +1548,10 @@
         if (hasEntryProp(entries, shorthand)) continue;
         const rawValue = style.getPropertyValue(shorthand);
         if (!rawValue || !rawValue.includes('var(')) continue;
-        let role = getPropertyRole(shorthand);
+        const clipText = shorthand === 'background' && (hasClipTextBg || isBackgroundClipText(style, rawValue));
+        const isThumb = shorthand === 'background' && !clipText && SCROLLBAR_THUMB_SELECTOR.test(selectorText);
+        const role = resolveEffectivePropRole(shorthand, clipText, isThumb);
         if (!role) continue;
-        if (shorthand === 'background' && SCROLLBAR_THUMB_SELECTOR.test(selectorText)) role = 'fg';
         const rewritten = rewriteValueColors(rawValue, role, target);
         if (rewritten !== rawValue) {
           const priority = style.getPropertyPriority(shorthand);
@@ -1585,6 +1639,15 @@
         const header = `${rule.containerName ? `${rule.containerName} ` : ''}${rule.containerQuery || rule.conditionText || ''}`.trim();
         const inner = rewriteStyleSheetRules(rule.cssRules, target, onCorsImport);
         if (header && inner) chunks.push(`@container ${header} {\n${inner}\n}`);
+        continue;
+      }
+      if (rule.constructor?.name === 'CSSScopeRule' || (rule.start !== undefined && !rule.selectorText && rule.cssRules)) {
+        const inner = rewriteStyleSheetRules(rule.cssRules, target, onCorsImport);
+        if (inner) {
+          const startPart = rule.start ? ` (${rule.start})` : '';
+          const endPart = rule.end ? ` to (${rule.end})` : '';
+          chunks.push(`@scope${startPart}${endPart} {\n${inner}\n}`);
+        }
         continue;
       }
       const formatted = formatStyleRule(rule, target, onCorsImport);
@@ -1748,11 +1811,12 @@
       top: '0',
       right: '0',
       zIndex: '1',
-      width: '10px',
-      height: '10px',
+      width: '32px',
+      height: '32px',
       margin: '0',
       padding: '0',
       border: 'none',
+      borderRadius: '0 0 0 100%',
       background: 'transparent',
       pointerEvents: 'auto',
       cursor: 'pointer',
@@ -2011,56 +2075,97 @@
   }
 
   const SVG_SHAPE_TAGS = new Set(['PATH', 'RECT', 'CIRCLE', 'ELLIPSE', 'LINE', 'POLYLINE', 'POLYGON', 'TEXT']);
-  const SVG_DISQUALIFY_TAGS = new Set(['IMAGE', 'FOREIGNOBJECT', 'USE']);
+  const SVG_DISQUALIFY_TAGS = new Set(['IMAGE', 'FOREIGNOBJECT']);
+
+  function resolveUseTarget(useEl) {
+    const rawHref = useEl.getAttribute?.('href') || useEl.getAttribute?.('xlink:href') || '';
+    const href = String(rawHref).trim();
+    if (!href.startsWith('#') || href.length <= 1) return null;
+    const id = href.slice(1);
+    const root = useEl.getRootNode?.();
+    return root?.getElementById?.(id) ?? document.getElementById?.(id) ?? null;
+  }
+
+  function getExplicitSvgPaint(shape, prop, stopAt) {
+    for (let cur = shape; cur; cur = cur === stopAt ? null : cur.parentElement) {
+      const inlineVal = cur.style?.getPropertyValue?.(prop);
+      if (inlineVal) return inlineVal;
+      const attrVal = cur.getAttribute?.(prop);
+      if (attrVal) return attrVal;
+    }
+    return '';
+  }
+
+  function resolveSvgShapePaint(shape, prop, inheritFrom, stopAt, svg) {
+    if (!inheritFrom) return getComputedStyle(shape)[prop];
+    const explicit = getExplicitSvgPaint(shape, prop, stopAt);
+    const lower = explicit.trim().toLowerCase();
+    if (lower === 'currentcolor') {
+      const useExplicitColor = getExplicitSvgPaint(inheritFrom, 'color', svg);
+      if (useExplicitColor) return getComputedStyle(inheritFrom).color || useExplicitColor;
+      return getComputedStyle(svg).color || getComputedStyle(inheritFrom).color;
+    }
+    if (explicit && lower !== 'inherit') return explicit;
+    const useExplicit = getExplicitSvgPaint(inheritFrom, prop, svg);
+    if (useExplicit) return useExplicit;
+    const svgExplicit = getExplicitSvgPaint(svg, prop, svg);
+    if (svgExplicit) return svgExplicit;
+    return getComputedStyle(shape)[prop];
+  }
 
   function analyzeSvgMonochrome(svg) {
     const cached = state.dom.svgCache.get(svg);
     if (cached !== undefined) return cached;
-    const shapes = [];
-    const stack = svg.children ? [...svg.children] : [];
+    const cacheResult = (monochrome, avgLum) => {
+      const res = { monochrome, avgLum };
+      state.dom.svgCache.set(svg, res);
+      return res;
+    };
+    const targets = [];
+    const visitedRefs = new Set();
+    const stack = svg.children ? [...svg.children].map((node) => ({ node, inheritFrom: null, stopAt: null })) : [];
     for (let i = 0; i < stack.length; i++) {
-      const node = stack[i];
+      const { node, inheritFrom, stopAt } = stack[i];
       if (!node) continue;
       const upper = node.tagName?.toUpperCase();
-      if (SVG_DISQUALIFY_TAGS.has(upper)) {
-        const res = { monochrome: false, avgLum: 0 };
-        state.dom.svgCache.set(svg, res);
-        return res;
+      if (SVG_DISQUALIFY_TAGS.has(upper)) return cacheResult(false, 0);
+      if (upper === 'USE') {
+        const refTarget = resolveUseTarget(node);
+        if (!refTarget) return cacheResult(false, 0);
+        if (visitedRefs.has(refTarget)) continue;
+        visitedRefs.add(refTarget);
+        stack.push({ node: refTarget, inheritFrom: inheritFrom || node, stopAt: stopAt || refTarget });
+        continue;
       }
-      if (SVG_SHAPE_TAGS.has(upper)) shapes.push(node);
-      if (node.children?.length) {
-        for (let j = 0; j < node.children.length; j++) stack.push(node.children[j]);
+      if (SVG_SHAPE_TAGS.has(upper)) targets.push({ node, inheritFrom, stopAt });
+      if (!node.children?.length) continue;
+      for (let j = 0; j < node.children.length; j++) {
+        stack.push({ node: node.children[j], inheritFrom, stopAt });
       }
     }
-    const targets = shapes.length > 0 ? shapes : [svg];
+    if (targets.length === 0) targets.push({ node: svg, inheritFrom: null, stopAt: null });
+
     let lumSum = 0;
     let lumCount = 0;
+    let minLum = 1;
+    let maxLum = 0;
+    const accumulate = (raw) => {
+      const res = isNeutralColorValue(raw);
+      if (!res.neutral) return false;
+      if (res.lum === null) return true;
+      lumSum += res.lum;
+      lumCount++;
+      if (res.lum < minLum) minLum = res.lum;
+      if (res.lum > maxLum) maxLum = res.lum;
+      return true;
+    };
     for (let i = 0; i < targets.length; i++) {
-      const style = getComputedStyle(targets[i]);
-      const fillRes = isNeutralColorValue(style.fill);
-      if (!fillRes.neutral) {
-        const res = { monochrome: false, avgLum: 0 };
-        state.dom.svgCache.set(svg, res);
-        return res;
-      }
-      if (fillRes.lum !== null) {
-        lumSum += fillRes.lum;
-        lumCount++;
-      }
-      const strokeRes = isNeutralColorValue(style.stroke);
-      if (!strokeRes.neutral) {
-        const res = { monochrome: false, avgLum: 0 };
-        state.dom.svgCache.set(svg, res);
-        return res;
-      }
-      if (strokeRes.lum !== null) {
-        lumSum += strokeRes.lum;
-        lumCount++;
-      }
+      const { node, inheritFrom, stopAt } = targets[i];
+      if (!accumulate(resolveSvgShapePaint(node, 'fill', inheritFrom, stopAt, svg))) return cacheResult(false, 0);
+      if (!accumulate(resolveSvgShapePaint(node, 'stroke', inheritFrom, stopAt, svg))) return cacheResult(false, 0);
     }
-    const result = { monochrome: true, avgLum: lumCount ? lumSum / lumCount : 0 };
-    state.dom.svgCache.set(svg, result);
-    return result;
+    if (lumCount > 0 && (maxLum - minLum) > 0.35) return cacheResult(false, 0);
+    return cacheResult(true, lumCount ? lumSum / lumCount : 0);
   }
 
   function analyzeSvgTextMonochrome(svgText) {
@@ -2107,6 +2212,10 @@
     return analyzeSvgTextMonochrome(svgText);
   }
 
+  function isRemoteSvgUrl(url) {
+    return /^https?:\/\//i.test(url) && /\.svg(?:[?#]|$)/i.test(url);
+  }
+
   function extractSingleBgImage(bgImage) {
     if (!bgImage || bgImage === 'none') return null;
     const trimmed = String(bgImage).trim();
@@ -2119,7 +2228,7 @@
       return { url, kind: 'raster-data' };
     }
     if (!/^https?:\/\//i.test(url)) return null;
-    if (/\.svg(?:[?#]|$)/i.test(url)) return { url, kind: 'svg-url' };
+    if (isRemoteSvgUrl(url)) return { url, kind: 'svg-url' };
     if (/\.(?:png|webp|gif|avif|ico|bmp)(?:[@?#]|$)/i.test(url)) return { url, kind: 'raster-url' };
     return null;
   }
@@ -2146,9 +2255,10 @@
     }
   }
 
-  function planMonochromeFlag(element, analysis, target, attrWrites) {
-    const threshold = TARGET_PROFILES[target].monoInvertL;
-    const shouldInvert = analysis.monochrome && (target === 'light' ? analysis.avgLum >= threshold : analysis.avgLum <= threshold);
+  function planMonochromeFlag(element, analysis, target, attrWrites, effectiveBg) {
+    const iconTarget = effectiveBg ? (preferLightTextOnBg(effectiveBg) ? 'dark' : 'light') : target;
+    const threshold = TARGET_PROFILES[iconTarget].monoInvertL;
+    const shouldInvert = analysis.monochrome && (iconTarget === 'light' ? analysis.avgLum >= threshold : analysis.avgLum <= threshold);
     if (shouldInvert) {
       if (!state.dom.patchedMono.has(element)) {
         attrWrites.push({ element, attr: MONO_INVERT_ATTR, value: '', kind: 'mono-add' });
@@ -2158,7 +2268,15 @@
     planMonoRemovalIfPatched(element, attrWrites);
   }
 
-  function planBgImageMonochrome(element, cs, bgImg, target, plan) {
+  function planSvgUrlMonochrome(element, url, target, plan, effectiveBg) {
+    if (state.dom.svgUrlCache.has(url)) {
+      planMonochromeFlag(element, state.dom.svgUrlCache.get(url), target, plan.attrWrites, effectiveBg);
+      return;
+    }
+    plan.svgUrlFetches.push({ url, element });
+  }
+
+  function planBgImageMonochrome(element, cs, bgImg, target, plan, effectiveBg) {
     if ((element.childElementCount ?? 0) !== 0) {
       planMonoRemovalIfPatched(element, plan.attrWrites);
       return;
@@ -2192,25 +2310,21 @@
         analysis = analyzeSvgDataUriMonochrome(url);
         cacheSet(state.dom.monoImgCache, url, analysis, 500);
       }
-      planMonochromeFlag(element, analysis, target, plan.attrWrites);
+      planMonochromeFlag(element, analysis, target, plan.attrWrites, effectiveBg);
       return;
     }
     if (kind === 'svg-url') {
-      if (state.dom.svgUrlCache.has(url)) {
-        planMonochromeFlag(element, state.dom.svgUrlCache.get(url), target, plan.attrWrites);
-        return;
-      }
-      plan.bgSvgFetches.push({ url, element });
+      planSvgUrlMonochrome(element, url, target, plan, effectiveBg);
       return;
     }
     if (state.dom.monoImgCache.has(url)) {
-      planMonochromeFlag(element, state.dom.monoImgCache.get(url), target, plan.attrWrites);
+      planMonochromeFlag(element, state.dom.monoImgCache.get(url), target, plan.attrWrites, effectiveBg);
       return;
     }
     plan.bgRasterLoads.push({ url, element, isDataUri: kind === 'raster-data' });
   }
 
-  function startBgSvgFetch(url, element) {
+  function startSvgUrlFetch(url, element) {
     const existing = state.dom.svgUrlPending.get(url);
     if (existing) {
       if (existing.sessionId !== state.sessionId) {
@@ -2224,20 +2338,17 @@
     if (typeof fetch !== 'function') return;
     const pending = { sessionId: state.sessionId, elements: new Set([element]) };
     state.dom.svgUrlPending.set(url, pending);
+    const finish = (result) => {
+      cacheSet(state.dom.svgUrlCache, url, result, 500);
+      state.dom.svgUrlPending.delete(url);
+      if (state.enabled && pending.sessionId === state.sessionId) {
+        scheduleUpdate({ scanSheets: false, scanDom: true, domRoots: null, shallowNodes: pending.elements, prune: false });
+      }
+    };
     fetch(url, { mode: 'cors', credentials: 'omit' })
       .then((response) => (response && response.ok ? response.text() : ''))
-      .then((svgText) => {
-        const result = svgText ? analyzeSvgTextMonochrome(svgText) : { monochrome: false, avgLum: 0 };
-        cacheSet(state.dom.svgUrlCache, url, result, 500);
-        state.dom.svgUrlPending.delete(url);
-        if (state.enabled && pending.sessionId === state.sessionId) {
-          scheduleUpdate({ scanSheets: false, scanDom: true, domRoots: null, shallowNodes: pending.elements, prune: false });
-        }
-      })
-      .catch(() => {
-        cacheSet(state.dom.svgUrlCache, url, { monochrome: false, avgLum: 0 }, 500);
-        state.dom.svgUrlPending.delete(url);
-      });
+      .then((svgText) => finish(svgText ? analyzeSvgTextMonochrome(svgText) : { monochrome: false, avgLum: 0 }))
+      .catch(() => finish({ monochrome: false, avgLum: 0 }));
   }
 
   function startBgRasterLoad(url, element, isDataUri) {
@@ -2276,22 +2387,26 @@
   function analyzeRasterImgMonochrome(img) {
     const width = img.naturalWidth;
     const height = img.naturalHeight;
-    if (!img.complete || !(width > 0) || !(height > 0) || width > 96 || height > 96) {
+    if (!img.complete || !(width > 0) || !(height > 0) || Math.min(width, height) > 96 || Math.max(width, height) > 320) {
       return { monochrome: false, avgLum: 0 };
     }
+    const maxDim = Math.max(width, height);
+    const scale = maxDim > 64 ? 64 / maxDim : 1;
+    const sampleW = Math.max(1, Math.round(width * scale));
+    const sampleH = Math.max(1, Math.round(height * scale));
     if (!state.canvas.el) {
       state.canvas.el = document.createElement('canvas');
       state.canvas.ctx = state.canvas.el.getContext?.('2d', { willReadFrequently: true }) ?? null;
     }
-    state.canvas.el.width = width;
-    state.canvas.el.height = height;
+    state.canvas.el.width = sampleW;
+    state.canvas.el.height = sampleH;
     const ctx = state.canvas.ctx;
     if (!ctx) return { monochrome: false, avgLum: 0 };
     let data;
     try {
-      ctx.clearRect(0, 0, width, height);
-      ctx.drawImage(img, 0, 0, width, height);
-      data = ctx.getImageData(0, 0, width, height).data;
+      ctx.clearRect(0, 0, sampleW, sampleH);
+      ctx.drawImage(img, 0, 0, sampleW, sampleH);
+      data = ctx.getImageData(0, 0, sampleW, sampleH).data;
     } catch {
       state.canvas.el = null;
       state.canvas.ctx = null;
@@ -2337,7 +2452,7 @@
     return cacheSet(state.dom.monoImgCache, src, analyzeRasterImgMonochrome(img), 500);
   }
 
-  function applyBackupAndSetInlineProp(element, prop, value, priority) {
+  function applyBackupAndSetInlineProp(element, prop, value, priority, isFallback) {
     let record = state.dom.inlineBackups.get(element);
     if (!record) {
       record = new Map();
@@ -2349,6 +2464,7 @@
         origPriority: element.style.getPropertyPriority(prop),
         appliedValue: '',
         appliedPriority: '',
+        isFallback: Boolean(isFallback),
       });
     }
     const entry = record.get(prop);
@@ -2440,15 +2556,27 @@
     return finalizeInlineColorSig(element, sig, hasVar);
   }
 
+  function restoreInlinePropIfUnchanged(element, prop, entry) {
+    const currentVal = element.style.getPropertyValue(prop);
+    const currentPrio = element.style.getPropertyPriority(prop);
+    if (currentVal !== entry.appliedValue || currentPrio !== entry.appliedPriority) return false;
+    if (entry.origValue) element.style.setProperty(prop, entry.origValue, entry.origPriority);
+    else element.style.removeProperty(prop);
+    return true;
+  }
+
+  function refreshInlineColorSigs(elements) {
+    if (!elements) return;
+    for (const el of elements) {
+      state.dom.lastInlineColorSig.set(el, computeInlineColorSig(el).sig);
+    }
+  }
+
   function restoreInlineBackups() {
     withObserverSuppressed(() => {
       for (const [element, record] of state.dom.inlineBackups) {
         for (const [prop, entry] of record) {
-          const currentVal = element.style.getPropertyValue(prop);
-          const currentPrio = element.style.getPropertyPriority(prop);
-          if (currentVal !== entry.appliedValue || currentPrio !== entry.appliedPriority) continue;
-          if (entry.origValue) element.style.setProperty(prop, entry.origValue, entry.origPriority);
-          else element.style.removeProperty(prop);
+          restoreInlinePropIfUnchanged(element, prop, entry);
         }
       }
       state.dom.inlineBackups.clear();
@@ -2487,17 +2615,20 @@
     return changed;
   }
 
-  function recheckPatchedMonoAfterStyleChange() {
+  function recheckPatchedAfterStyleChange() {
     state.dom.svgCache = new WeakMap();
-    if (state.dom.patchedMono.size > 0) {
-      scheduleUpdate({
-        scanSheets: false,
-        scanDom: true,
-        domRoots: null,
-        shallowNodes: new Set(state.dom.patchedMono),
-        prune: false,
-      });
-    }
+    const total = state.dom.patchedMono.size + state.dom.patchedFallback.size;
+    if (total === 0) return;
+    const nodes = new Set();
+    for (const el of state.dom.patchedMono) nodes.add(el);
+    for (const el of state.dom.patchedFallback) nodes.add(el);
+    scheduleUpdate({
+      scanSheets: false,
+      scanDom: true,
+      domRoots: null,
+      shallowNodes: nodes,
+      prune: false,
+    });
   }
 
   function clearMirrorMap(mirrorMap) {
@@ -2599,7 +2730,7 @@
             }
           }
         });
-        if (mirrorChanged && state.enabled) recheckPatchedMonoAfterStyleChange();
+        if (mirrorChanged && state.enabled) recheckPatchedAfterStyleChange();
       })
       .catch(() => {
         state.cors.inFlight.delete(href);
@@ -2847,6 +2978,7 @@
     let patchedBg = false;
     let bgColorVal = '';
     let bgVal = '';
+    let bgImageVal = '';
     const colorProps = [];
     const seenProps = new Set();
     let pendingShorthands = null;
@@ -2868,6 +3000,7 @@
       }
       if (prop === 'background-color') bgColorVal = rawValue;
       else if (prop === 'background') bgVal = rawValue;
+      else if (prop === 'background-image') bgImageVal = rawValue;
       colorProps.push({ prop, rawValue });
     }
     if (pendingShorthands) {
@@ -2881,7 +3014,8 @@
     }
     if (colorProps.length === 0) return false;
 
-    const keptStaticBg = resolveKeptStaticBg(bgColorVal, bgVal, target);
+    const hasClipTextBg = (bgVal !== '' || bgImageVal !== '') ? isBackgroundClipText(style, bgVal) : false;
+    const keptStaticBg = hasClipTextBg ? null : resolveKeptStaticBg(bgColorVal, bgVal, target);
     for (let i = 0; i < colorProps.length; i++) {
       const { prop, rawValue } = colorProps[i];
       const existing = backup?.get(prop);
@@ -2890,7 +3024,7 @@
         if (prop === 'background' || prop === 'background-color') patchedBg = true;
         continue;
       }
-      const role = getPropertyRole(prop);
+      const role = resolveEffectivePropRole(prop, hasClipTextBg, false);
       if (!role) continue;
       if (keptStaticBg && role === 'fg' && hasReadableContrastOnKeptBg(rawValue, keptStaticBg)) continue;
       if (keptStaticBg && role === 'bd' && hasReadableBorderOnKeptBg(rawValue, keptStaticBg)) continue;
@@ -3106,17 +3240,55 @@
       inlineStyleWrites: [],
       attrWrites: [],
       styleWrites: [],
-      bgSvgFetches: [],
+      svgUrlFetches: [],
       bgRasterLoads: [],
     };
   }
 
-  function applyWriteList(writes, touchedInlineEls) {
+  function applyWriteList(writes, touchedInlineEls, isFallback) {
     for (let i = 0; i < writes.length; i++) {
       const w = writes[i];
-      applyBackupAndSetInlineProp(w.element, w.prop, w.value, w.priority);
+      applyBackupAndSetInlineProp(w.element, w.prop, w.value, w.priority, isFallback);
       touchedInlineEls.add(w.element);
     }
+  }
+
+  function hasPatchedFallbackInRange(elements, startIdx, endIdx) {
+    if (state.dom.patchedFallback.size === 0) return false;
+    for (let i = startIdx; i < endIdx; i++) {
+      const el = elements[i];
+      if (el && state.dom.patchedFallback.has(el)) return true;
+    }
+    return false;
+  }
+
+  function clearElementFallbacks(el, touchedInlineEls) {
+    const record = state.dom.inlineBackups.get(el);
+    if (record) {
+      for (const [prop, entry] of [...record]) {
+        if (!entry.isFallback) continue;
+        if (restoreInlinePropIfUnchanged(el, prop, entry)) touchedInlineEls.add(el);
+        record.delete(prop);
+      }
+      if (record.size === 0) state.dom.inlineBackups.delete(el);
+    }
+    el.removeAttribute(FALLBACK_BG_ATTR);
+    el.removeAttribute(FALLBACK_FG_ATTR);
+    el.removeAttribute(FALLBACK_BD_ATTR);
+    state.dom.patchedFallback.delete(el);
+  }
+
+  function clearStaleFallbacksInRange(elements, startIdx, endIdx) {
+    if (state.dom.patchedFallback.size === 0) return;
+    const touchedInlineEls = new Set();
+    withObserverSuppressed(() => {
+      for (let i = startIdx; i < endIdx; i++) {
+        const el = elements[i];
+        if (!el || !state.dom.patchedFallback.has(el)) continue;
+        clearElementFallbacks(el, touchedInlineEls);
+      }
+    });
+    if (touchedInlineEls.size > 0) refreshInlineColorSigs(touchedInlineEls);
   }
 
   function flushPatchPlan(plan) {
@@ -3124,7 +3296,7 @@
     if (hasDomWrites) {
       const touchedInlineEls = plan.inlineStyleWrites.length > 0 || plan.styleWrites.length > 0 ? new Set() : null;
       withObserverSuppressed(() => {
-        if (touchedInlineEls) applyWriteList(plan.inlineStyleWrites, touchedInlineEls);
+        if (touchedInlineEls) applyWriteList(plan.inlineStyleWrites, touchedInlineEls, false);
         for (let i = 0; i < plan.attrWrites.length; i++) {
           const w = plan.attrWrites[i];
           if (w.value === null) w.element.removeAttribute(w.attr);
@@ -3135,16 +3307,12 @@
           else if (w.kind === 'backdrop-remove') state.dom.patchedBackdrop.delete(w.element);
           else if (w.kind === 'fallback') state.dom.patchedFallback.add(w.element);
         }
-        if (touchedInlineEls) applyWriteList(plan.styleWrites, touchedInlineEls);
+        if (touchedInlineEls) applyWriteList(plan.styleWrites, touchedInlineEls, true);
       });
-      if (touchedInlineEls) {
-        for (const el of touchedInlineEls) {
-          state.dom.lastInlineColorSig.set(el, computeInlineColorSig(el).sig);
-        }
-      }
+      refreshInlineColorSigs(touchedInlineEls);
     }
-    for (let i = 0; i < plan.bgSvgFetches.length; i++) {
-      startBgSvgFetch(plan.bgSvgFetches[i].url, plan.bgSvgFetches[i].element);
+    for (let i = 0; i < plan.svgUrlFetches.length; i++) {
+      startSvgUrlFetch(plan.svgUrlFetches[i].url, plan.svgUrlFetches[i].element);
     }
     for (let i = 0; i < plan.bgRasterLoads.length; i++) {
       const item = plan.bgRasterLoads[i];
@@ -3241,13 +3409,12 @@
     }
     const fg = parseColorCached(fgRaw);
     if (!fg || fg[3] < 0.5) return;
-    const effBgL = rgbToOklchCached(effectiveBg[0], effectiveBg[1], effectiveBg[2]).L;
-    const wantLighter = effBgL < 0.55;
     const currentLc = apcaContrast(fg, effectiveBg);
-    if (wantLighter ? currentLc <= -60 : currentLc >= 60) {
+    if (Math.abs(currentLc) >= 60) {
       if (useCache) FG_FALLBACK_CACHE.set(cacheKey, false);
       return;
     }
+    const wantLighter = preferLightTextOnBg(effectiveBg);
     const effTarget = wantLighter ? 'dark' : 'light';
     const mapped = transformColor(fg, fg[3], 'fg', effTarget);
     const ensured = ensureApcaContrast(mapped, effectiveBg, 65);
@@ -3386,12 +3553,12 @@
     } else {
       planBackdropRemovalIfPatched(element, plan.attrWrites);
     }
+    const effectiveBg = resolveEffectiveBg(element, bg, pendingBgRgba, target, effectiveBgMap);
     if (!patchedInlineBg && !pendingBgRgba && bgImg && bgImg !== 'none') {
-      planBgImageMonochrome(element, cs, bgImg, target, plan);
+      planBgImageMonochrome(element, cs, bgImg, target, plan, effectiveBg);
     } else {
       planMonoRemovalIfPatched(element, plan.attrWrites);
     }
-    const effectiveBg = resolveEffectiveBg(element, bg, pendingBgRgba, target, effectiveBgMap);
     const backupRecord = state.dom.inlineBackups.get(element);
     planFgFallback(element, fgRaw, effectiveBg, backupRecord, plan);
     planBorderAndOutlineFallback(element, cs, backupRecord, target, plan);
@@ -3436,46 +3603,75 @@
     return affected.length > 0 ? affected : EMPTY_ARRAY;
   }
 
-  function patchElementsBatch(elements, startIdx, endIdx, target, effectiveBgMap) {
-    const patchedInlineBgSet = new Set();
-    // 先集中写入内联颜色覆写，避免后续 getComputedStyle 与写入交错触发重算
-    collectInlineStyleWrites(elements, startIdx, endIdx, target, patchedInlineBgSet);
+  function resolveElementEffectiveBg(element, target, effectiveBgMap) {
+    const raw = getComputedStyle(element).backgroundColor;
+    const ownBg = (!raw || raw === 'rgba(0, 0, 0, 0)' || raw === 'transparent') ? null : parseColorCached(raw);
+    return resolveEffectiveBg(element, ownBg, null, target, effectiveBgMap);
+  }
 
-    const readPlan = createPatchPlan();
-    const batchSvgs = [];
-    for (let i = startIdx; i < endIdx; i++) {
-      const element = elements[i];
-      if (!element || element.isConnected === false) continue;
-      const upper = element.tagName?.toUpperCase();
-      if (upper === 'SVG') {
-        batchSvgs.push(element);
-        continue;
-      }
-      if (upper === 'IMG') {
-        planMonochromeFlag(element, analyzeImgMonochrome(element), target, readPlan.attrWrites);
-        continue;
-      }
-      planElementComputedFallbacks(element, patchedInlineBgSet.has(element), target, readPlan, effectiveBgMap);
-    }
-    if (batchSvgs.length === 0) {
-      flushPatchPlan(readPlan);
+  function planImgMonochrome(element, target, plan, effectiveBgMap) {
+    const imgSrc = element.currentSrc || element.src || element.getAttribute?.('src') || '';
+    if (isRemoteSvgUrl(imgSrc)) {
+      const imgBg = state.dom.svgUrlCache.has(imgSrc) ? resolveElementEffectiveBg(element, target, effectiveBgMap) : null;
+      planSvgUrlMonochrome(element, imgSrc, target, plan, imgBg);
       return;
     }
-    const affectedSvgs = findAffectedSvgs(batchSvgs, readPlan.styleWrites);
-    const runSvgPhase = () => {
-      flushPatchPlan(readPlan);
-      const svgPlan = createPatchPlan();
-      for (let i = 0; i < affectedSvgs.length; i++) {
-        state.dom.svgCache.delete(affectedSvgs[i]);
+    const imgAnalysis = analyzeImgMonochrome(element);
+    if (!imgAnalysis.monochrome && !state.dom.patchedMono.has(element)) return;
+    const imgBg = resolveElementEffectiveBg(element, target, effectiveBgMap);
+    planMonochromeFlag(element, imgAnalysis, target, plan.attrWrites, imgBg);
+  }
+
+  function patchElementsBatch(elements, startIdx, endIdx, target, effectiveBgMap) {
+    const hasFallbacks = hasPatchedFallbackInRange(elements, startIdx, endIdx);
+    const runBatch = () => {
+      if (hasFallbacks) clearStaleFallbacksInRange(elements, startIdx, endIdx);
+      const patchedInlineBgSet = new Set();
+      // 先集中写入内联颜色覆写，避免后续 getComputedStyle 与写入交错触发重算
+      collectInlineStyleWrites(elements, startIdx, endIdx, target, patchedInlineBgSet);
+
+      const readPlan = createPatchPlan();
+      const batchSvgs = [];
+      for (let i = startIdx; i < endIdx; i++) {
+        const element = elements[i];
+        if (!element || element.isConnected === false) continue;
+        const upper = element.tagName?.toUpperCase();
+        if (upper === 'SVG') {
+          batchSvgs.push(element);
+          continue;
+        }
+        if (upper === 'IMG') {
+          planImgMonochrome(element, target, readPlan, effectiveBgMap);
+          continue;
+        }
+        planElementComputedFallbacks(element, patchedInlineBgSet.has(element), target, readPlan, effectiveBgMap);
       }
-      for (let i = 0; i < batchSvgs.length; i++) {
-        const svg = batchSvgs[i];
-        planMonochromeFlag(svg, analyzeSvgMonochrome(svg), target, svgPlan.attrWrites);
+      if (batchSvgs.length === 0) {
+        flushPatchPlan(readPlan);
+        return;
       }
-      flushPatchPlan(svgPlan);
+      const affectedSvgs = findAffectedSvgs(batchSvgs, readPlan.styleWrites);
+      const runSvgPhase = () => {
+        flushPatchPlan(readPlan);
+        const svgPlan = createPatchPlan();
+        for (let i = 0; i < affectedSvgs.length; i++) {
+          state.dom.svgCache.delete(affectedSvgs[i]);
+        }
+        for (let i = 0; i < batchSvgs.length; i++) {
+          const svg = batchSvgs[i];
+          const svgAnalysis = analyzeSvgMonochrome(svg);
+          const svgBg = svgAnalysis.monochrome || state.dom.patchedMono.has(svg)
+            ? resolveElementEffectiveBg(svg, target, effectiveBgMap)
+            : null;
+          planMonochromeFlag(svg, svgAnalysis, target, svgPlan.attrWrites, svgBg);
+        }
+        flushPatchPlan(svgPlan);
+      };
+      if (affectedSvgs.length > 0 && state.transitionFreezeDepth === 0) withTransitionsFrozen(runSvgPhase);
+      else runSvgPhase();
     };
-    if (affectedSvgs.length > 0) withTransitionsFrozen(runSvgPhase);
-    else runSvgPhase();
+    if (hasFallbacks && state.transitionFreezeDepth === 0) withTransitionsFrozen(runBatch);
+    else runBatch();
   }
 
   function processChunkedQueue() {
@@ -3581,16 +3777,8 @@
       if (pass.prune) pruneDisconnectedEntries();
       const sheetsChanged = pass.scanSheets ? syncStyleSheets() : false;
       if (sheetsChanged) {
-        state.dom.svgCache = new WeakMap();
-        if (!pass.scanDom && state.dom.patchedMono.size > 0) {
-          scheduleUpdate({
-            scanSheets: false,
-            scanDom: true,
-            domRoots: null,
-            shallowNodes: new Set(state.dom.patchedMono),
-            prune: false,
-          });
-        }
+        if (!pass.scanDom) recheckPatchedAfterStyleChange();
+        else state.dom.svgCache = new WeakMap();
       }
       if (pass.scanDom) syncDomPatcher(pass.domRoots, pass.shallowNodes);
     };
