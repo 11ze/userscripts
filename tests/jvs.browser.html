@@ -43,8 +43,8 @@
       document.head.appendChild(style);
       return style;
     };
-    let tick;
-    window.setInterval = (callback) => { tick = callback; return 1; };
+    let intervalCalls = 0;
+    window.setInterval = () => { intervalCalls++; return 1; };
   </script>
   <script>
     const source = document.createElement('script');
@@ -64,7 +64,7 @@
       }
       try {
         opened.length = 0;
-        tick();
+        check(intervalCalls === 0, '事件驱动模式零 setInterval');
         const button = document.getElementById('ze-jvs-log-button');
         check(button.textContent === modeName + '日志', '模式前缀按原文显示');
         if (document.getElementById('11ze-jvs-log-popup')) button.click();

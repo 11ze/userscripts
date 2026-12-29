@@ -320,3 +320,172 @@ test('键变化后不沿用旧退避：新键下一 tick 立即执行', () => {
 
   assert.equal(attempts, 4);
 });
+
+test('事件驱动调度：支持 MutationObserver 时零 setInterval，合批执行且后台暂停', () => {
+  let intervalCalls = 0;
+  let rafQueue = [];
+  const observers = [];
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const body = { tagName: 'BODY' };
+
+  class FakeMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.observed = [];
+      this.takeRecordsCalls = 0;
+      this.disconnected = false;
+      observers.push(this);
+    }
+    observe(target, options) {
+      this.observed.push({ target, options });
+    }
+    takeRecords() {
+      this.takeRecordsCalls++;
+      return [];
+    }
+    disconnect() {
+      this.disconnected = true;
+    }
+  }
+
+  let queryCount = 0;
+  const doc = {
+    body,
+    hidden: false,
+    getElementsByTagName: () => [{ href: 'data:text/css,/*jvs-ui*/' }],
+    querySelector: () => { queryCount++; return null; },
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    addEventListener(type, fn) { docListeners.set(type, fn); },
+  };
+
+  const { hooks } = loadJvsHooks({
+    setInterval() { intervalCalls++; return 1; },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    requestAnimationFrame(cb) { rafQueue.push(cb); return rafQueue.length; },
+    MutationObserver: FakeMutationObserver,
+    addEventListener(type, fn) { winListeners.set(type, fn); },
+    document: doc,
+  });
+
+  assert.ok(hooks);
+  assert.equal(intervalCalls, 0, '支持 MutationObserver 时不应创建 setInterval');
+  assert.equal(observers.length, 1);
+  assert.equal(observers[0].observed[0].options.attributes, true);
+  assert.ok(
+    !observers[0].observed[0].options.attributeFilter.includes('style'),
+    'attributeFilter 应排除 style 以避免拖拽平移触发风暴',
+  );
+  assert.ok(observers[0].takeRecordsCalls >= 1, 'tick 执行后应调用 takeRecords 抑制自触发');
+
+  const afterInitQueries = queryCount;
+  observers[0].cb();
+  observers[0].cb();
+  assert.equal(rafQueue.length, 1, '多次连续突变应合批到单个 rAF');
+  assert.equal(queryCount, afterInitQueries, 'rAF 触发前不应立即扫描');
+  rafQueue.shift()();
+  assert.ok(queryCount > afterInitQueries, 'rAF 回调应执行一次 tick');
+
+  doc.hidden = true;
+  const beforeHiddenQueries = queryCount;
+  observers[0].cb();
+  assert.equal(rafQueue.length, 0, '后台标签页应暂停调度');
+  assert.equal(queryCount, beforeHiddenQueries);
+
+  doc.hidden = false;
+  docListeners.get('visibilitychange')();
+  assert.equal(rafQueue.length, 1, '恢复可见后应补调度');
+  rafQueue.shift()();
+  assert.ok(queryCount > beforeHiddenQueries, '恢复可见后应完成待处理 tick');
+
+  winListeners.get('beforeunload')();
+  assert.equal(observers[0].disconnected, true, 'beforeunload 应断开观察器');
+});
+
+test('事件驱动重试调度：无双重退避空转，且外部事件恢复后取消残留 retryTimer', () => {
+  const observers = [];
+  const timers = [];
+  const clearedIds = [];
+  const rafQueue = [];
+  let timerSeq = 0;
+  let containerReady = false;
+  let failCreate = true;
+
+  class FakeMutationObserver {
+    constructor(cb) { this.cb = cb; observers.push(this); }
+    observe() {}
+    takeRecords() { return []; }
+    disconnect() {}
+  }
+
+  const existingContainer = {
+    style: {},
+    getAttribute: (name) => (name === 'data-mode' ? '' : null),
+    setAttribute() {},
+    remove() {},
+  };
+  const body = {
+    classList: { contains: () => false, toggle() {}, remove() {} },
+    querySelector: (selector) => (selector === '#ze-jvs-log-container' && containerReady ? existingContainer : null),
+    appendChild() {},
+  };
+  const doc = {
+    body,
+    hidden: false,
+    getElementsByTagName: () => [{ href: 'data:text/css,/*jvs-ui*/' }],
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: (id) => (id === 'ze-jvs-log-container' && containerReady ? existingContainer : null),
+    createElement: () => {
+      if (failCreate) throw new Error('模拟瞬时故障');
+      return { style: {}, addEventListener() {}, appendChild() {}, setAttribute() {}, querySelector: () => null };
+    },
+    addEventListener() {},
+  };
+
+  loadJvsHooks({
+    location: { href: 'https://jvs.example.com/#/wel/index', hash: '#/wel/index', pathname: '/', hostname: 'jvs.example.com', search: '' },
+    setTimeout(fn, ms) {
+      const id = ++timerSeq;
+      timers.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearTimeout(id) {
+      clearedIds.push(id);
+      const item = timers.find((t) => t.id === id);
+      if (item) item.cleared = true;
+    },
+    requestAnimationFrame(cb) { rafQueue.push(cb); return rafQueue.length; },
+    MutationObserver: FakeMutationObserver,
+    addEventListener() {},
+    document: doc,
+  });
+
+  // 初始化失败第 1 次：安排第 1 个 retryTimer（1 tick = 200ms）
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 200);
+
+  // 第 1 次重试再失败（第 2 次失败：1 tick = 200ms）
+  timers[0].fn();
+  assert.equal(timers.length, 2);
+  assert.equal(timers[1].ms, 200);
+
+  // 第 2 次重试再失败（第 3 次失败：2 tick = 400ms）
+  timers[1].fn();
+  assert.equal(timers.length, 3);
+  assert.equal(timers[2].ms, 400);
+
+  // 第 3 次重试再失败（第 4 次失败：4 tick = 800ms，无空转）
+  timers[2].fn();
+  assert.equal(timers.length, 4);
+  assert.equal(timers[3].ms, 800, '不应叠加双重指数退避导致空转定时器');
+
+  // 外部事件到达且探针键变化（containerReady）并恢复成功，应 clearTimeout 取消残留的 timers[3]
+  failCreate = false;
+  containerReady = true;
+  observers[0].cb();
+  rafQueue.shift()();
+  assert.ok(clearedIds.includes(timers[3].id), '恢复成功后应取消残留 retryTimer');
+});

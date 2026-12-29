@@ -206,6 +206,7 @@ function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } 
     },
   });
 
+  const addedStyles = [];
   const sandbox = {
     console: { log() {}, error() {}, warn() {} },
     URL,
@@ -217,7 +218,9 @@ function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } 
     clearTimeout(id) {
       if (id > 0) timers[id - 1] = null;
     },
-    GM_addStyle() {},
+    GM_addStyle(css) {
+      addedStyles.push(css);
+    },
     GM_registerMenuCommand(label, callback) {
       menuCommands.push({ label, callback });
     },
@@ -245,6 +248,7 @@ function loadScript({ href: pageHref = 'https://example.com/p?x=1#frag#b?y=2' } 
     docListeners,
     navigation,
     copied,
+    addedStyles,
     openFromMenu: () => menuCommands[0].callback(),
     pressEscape: () => {
       const keydown = docListeners.find((entry) => entry.type === 'keydown');
@@ -876,4 +880,16 @@ test('编码的 iframe 路由：内部参数可编辑，应用后仍属于 src �
     '/page-design-ui/#/list/use?id=def%26ghi&jvsAppId=app1&lang=C%2B%2B&tag=a%23b'
   );
   assert.equal(params.has('jvsAppId'), false);
+});
+
+test('性能契约：启动时不注入样式，首次打开注入 1 次，多次开关仍总计 1 次', () => {
+  const viewer = loadScript({ href: 'https://example.com/?a=1' });
+  assert.equal(viewer.addedStyles.length, 0, '未打开弹窗前不应调用 GM_addStyle');
+
+  viewer.openFromMenu();
+  assert.equal(viewer.addedStyles.length, 1, '首次打开应注入一次样式');
+
+  viewer.pressEscape();
+  viewer.openFromMenu();
+  assert.equal(viewer.addedStyles.length, 1, '再次打开不应重复注入样式');
 });

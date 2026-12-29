@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AGE 新页面播放视频
 // @namespace    https://github.com/11ze
-// @version      0.2.7
+// @version      0.2.8
 // @description  2026-11-20 修按钮类名未生效，改成 30px 深色图标钮并补 aria-label；2026-11-11 名称写入成功后打开视频，剪贴板读取失败可重试，成功后停止轮询
 // @author       11ze
 // @match        https://www.agedm.org/play/*
@@ -112,7 +112,7 @@
 
       videoNameDom.appendChild(newTabButton);
       hasButton = true;
-      clearInterval(timer);
+      cleanup();
       return;
     }
 
@@ -130,7 +130,7 @@
 
         document.title = text;
         isCopied = true;
-        clearInterval(timer);
+        cleanup();
       } catch (error) {
         console.error('读取视频名称失败：', error);
       } finally {
@@ -140,7 +140,58 @@
     }
   }
 
-  const timer = setInterval(main, 1000);
+  let timer = null;
+  let observer = null;
+  let mainScheduled = false;
+  let listenersBound = false;
+
+  function scheduleMain() {
+    if (hasButton || isCopied || mainScheduled || document.hidden) return;
+    mainScheduled = true;
+    const schedule = typeof queueMicrotask === 'function' ? queueMicrotask : (fn) => setTimeout(fn, 0);
+    schedule(() => {
+      mainScheduled = false;
+      if (hasButton || isCopied || document.hidden) return;
+      main();
+    });
+  }
+
+  function handleVisibilityChange() {
+    if (!document.hidden) scheduleMain();
+  }
+
+  function cleanup() {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    if (listenersBound) {
+      listenersBound = false;
+      window.removeEventListener?.('focus', scheduleMain);
+      document.removeEventListener?.('visibilitychange', handleVisibilityChange);
+    }
+  }
+
+  const observeRoot = document.body || document.documentElement;
+  if (typeof MutationObserver === 'function' && observeRoot) {
+    observer = new MutationObserver(scheduleMain);
+    observer.observe(observeRoot, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['src'],
+    });
+    listenersBound = true;
+    window.addEventListener?.('focus', scheduleMain);
+    document.addEventListener?.('visibilitychange', handleVisibilityChange);
+    scheduleMain();
+  } else {
+    timer = setInterval(main, 1000);
+  }
 
   // 测试钩子：浏览器中 __AGE_VIDEO_DOWNLOAD_TEST__ 不存在，此分支永不执行
   if (window.__AGE_VIDEO_DOWNLOAD_TEST__) {

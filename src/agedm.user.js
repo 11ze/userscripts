@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AGE 动漫优化
 // @namespace    https://github.com/11ze
-// @version      0.3.4
+// @version      0.3.5
 // @description  2026-11-28 右缘浮动「屏/开关」与卡片移出同步设计稿；2026-11-20 面板按钮/开关/关闭钮补过渡；2026-11-20 名单写入前重读、数据一致时不回写；2026-11-12 合并 AGE 屏蔽、豆瓣评分与 AGE / 哔哩哔哩 / 豆瓣跨站搜索，沿用原 AGE 存储格式
 // @author       11ze
 // @license      MIT
@@ -16,6 +16,49 @@
 
 (function () {
   'use strict';
+
+  function isTargetPage(hostname = location.hostname, pathname = location.pathname) {
+    return hostname.includes('agedm') && pathname === '/update';
+  }
+
+  // 豆瓣搜索页
+  function isDoubanSearchPage(hostname = location.hostname, pathname = location.pathname) {
+    return hostname === 'www.douban.com' && pathname === '/search';
+  }
+
+  // agedm 详情/播放页：pathname 形如 /detail/20250181、/play/20250181/{源}/{集}
+  function isAnimePage(hostname = location.hostname, pathname = location.pathname) {
+    return hostname.includes('agedm') && /^\/(detail|play)\/\d+/.test(pathname);
+  }
+
+  function detectSearchSite(href) {
+    let url;
+    try {
+      url = new URL(href);
+    } catch {
+      return null;
+    }
+    const host = url.hostname;
+    const path = url.pathname;
+    if (host.includes('agedm') || host.includes('agefans')) return 'age';
+    if (host === 'douban.com' || host.endsWith('.douban.com')) {
+      if (path.startsWith('/subject') || path.startsWith('/game')) return 'douban';
+    }
+    if (host === 'bilibili.com' || host.endsWith('.bilibili.com')) {
+      if (path.startsWith('/bangumi/play')) return 'bilibili';
+    }
+    return null;
+  }
+
+  // 全站 match 快速门控：复用 URL 判定函数，非目标页在构造 CSS 与双存仓库前直接退出
+  if (
+    !detectSearchSite(location.href)
+    && !isDoubanSearchPage()
+    && !isAnimePage()
+    && !isTargetPage()
+  ) {
+    return;
+  }
 
   const BLOCKED_KEY = 'agedmBlockedNames';
   const MIRROR_KEY = 'agedm-blocked-11ze';
@@ -66,20 +109,6 @@
 
   // 日文曜日 → 中文星期：update 页分组按钮是「今天 (土曜日)」这类文本
   const WEEKDAY_MAP = { 月: '周一', 火: '周二', 水: '周三', 木: '周四', 金: '周五', 土: '周六', 日: '周日' };
-
-  function isTargetPage(hostname = location.hostname, pathname = location.pathname) {
-    return hostname.includes('agedm') && pathname === '/update';
-  }
-
-  // 豆瓣搜索页
-  function isDoubanSearchPage(hostname = location.hostname, pathname = location.pathname) {
-    return hostname === 'www.douban.com' && pathname === '/search';
-  }
-
-  // agedm 详情/播放页：pathname 形如 /detail/20250181、/play/20250181/{源}/{集}
-  function isAnimePage(hostname = location.hostname, pathname = location.pathname) {
-    return hostname.includes('agedm') && /^\/(detail|play)\/\d+/.test(pathname);
-  }
 
   const UPDATE_CSS = `
     .${ENTRY_CLASS}, .${POWER_CLASS} {
@@ -691,8 +720,10 @@
       const title = getCardTitle(card);
       titles.set(card, title);
       if (enabled && title && blocklist.has(title)) {
-        col.style.display = 'none';
-        col.setAttribute(HIDDEN_ATTR, '1');
+        if (col.getAttribute(HIDDEN_ATTR) !== '1') {
+          col.style.display = 'none';
+          col.setAttribute(HIDDEN_ATTR, '1');
+        }
       } else if (col.getAttribute(HIDDEN_ATTR) === '1') {
         col.style.display = '';
         col.removeAttribute(HIDDEN_ATTR);
@@ -762,8 +793,8 @@
       const label = `将${title}移出屏蔽名单`;
       const tip = `把「${title}」移出屏蔽名单`;
       if (existing) {
-        existing.setAttribute('aria-label', label);
-        existing.title = tip;
+        if (existing.getAttribute('aria-label') !== label) existing.setAttribute('aria-label', label);
+        if (existing.title !== tip) existing.title = tip;
         continue;
       }
       const btn = document.createElement('button');
@@ -1097,14 +1128,16 @@
       panelBox.list.appendChild(item);
       return;
     }
+    const fragment = typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : panelBox.list;
     for (const name of names) {
       const li = document.createElement('li');
       const span = document.createElement('span');
       span.textContent = name;
       li.appendChild(span);
       li.appendChild(mkBtn('移出名单', () => removeFromBlocked(name)));
-      panelBox.list.appendChild(li);
+      fragment.appendChild(li);
     }
+    if (fragment !== panelBox.list) panelBox.list.appendChild(fragment);
   }
 
   function exportList() {
@@ -1385,6 +1418,12 @@
     requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' }));
   }
 
+  function runFullUpdateScan() {
+    ensureBlockButtons();
+    scanCards();
+    annotateWeekdays();
+  }
+
   function initUpdatePage() {
     injectStyle(UPDATE_CSS + OVERLAY_CSS);
     enabled = GM_getValue(ENABLED_KEY, true);
@@ -1398,14 +1437,16 @@
         || e.target.closest(`.${POWER_CLASS}`) || e.target.closest(`.${DIALOG_CLASS}`)) return;
       closePanel();
     });
-    new MutationObserver(() => {
-      ensureBlockButtons();
-      scanCards();
-      annotateWeekdays();
-    }).observe(document.body, { childList: true, subtree: true });
-    ensureBlockButtons();
-    scanCards();
-    annotateWeekdays();
+    const updateObserver = new MutationObserver(() => {
+      try {
+        runFullUpdateScan();
+      } finally {
+        updateObserver.takeRecords?.();
+      }
+    });
+    updateObserver.observe(document.body, { childList: true, subtree: true });
+    runFullUpdateScan();
+    updateObserver.takeRecords?.();
     // 加载完成后轻推一次滚动（见 nudgeScroll 注释）；document-idle 时通常未到 load，挂监听等
     if (document.readyState === 'complete') nudgeScroll();
     else window.addEventListener('load', nudgeScroll);
@@ -1413,33 +1454,7 @@
 
   // 搜索与评分独立分派：豆瓣搜索页记录评分，条目页提供搜索入口。
   function initAnimeSearch() {
-    /**
-     * 站点判定：hostname + pathname 推出所属站点，query 不参与判定
-     */
-    function detectSite(href) {
-      let url;
-      try {
-        url = new URL(href);
-      } catch {
-        return null;
-      }
-      const host = url.hostname;
-      const path = url.pathname;
-      if (host.includes('agedm') || host.includes('agefans')) {
-        return 'age';
-      }
-      if (host === 'douban.com' || host.endsWith('.douban.com')) {
-        if (path.startsWith('/subject') || path.startsWith('/game')) {
-          return 'douban';
-        }
-      }
-      if (host === 'bilibili.com' || host.endsWith('.bilibili.com')) {
-        if (path.startsWith('/bangumi/play')) {
-          return 'bilibili';
-        }
-      }
-      return null;
-    }
+    const detectSite = detectSearchSite;
 
     const site = detectSite(window.location.href);
     if (!site) {

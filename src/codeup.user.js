@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Codeup 优化
 // @namespace    https://github.com/11ze
-// @version      0.0.9
+// @version      0.0.10
 // @description  2026-11-25 复用提交标签匹配结果，缓存或提交变化时刷新徽章
 // @author       11ze
 // @match        https://codeup.aliyun.com/*
@@ -86,6 +86,8 @@
       }
       return lastStore;
     } catch (error) {
+      lastRaw = undefined;
+      lastStore = {};
       if (!corruptWarned) {
         corruptWarned = true;
         console.warn('「Codeup」本地标签数据损坏，已按空数据继续：', error);
@@ -94,21 +96,31 @@
     }
   }
 
+  function getStoreRaw() {
+    return lastRaw;
+  }
+
   /**
    * 写本地存储：值与当前存储相同时跳过；读取失败（存储被禁用）或超配额
-   * 时同样不能让轮询每拍抛错，只警告一次
+   * 时同样不能让调用每拍抛错，只警告一次
    */
-  function writeStore(next) {
+  function writeStore(next, parsed) {
     try {
       if (localStorage.getItem(storageKey) === next) {
-        return;
+        lastRaw = next;
+        lastStore = parsed;
+        return next;
       }
       localStorage.setItem(storageKey, next);
+      lastRaw = next;
+      lastStore = parsed;
+      return next;
     } catch (error) {
       if (!writeWarned) {
         writeWarned = true;
         console.warn('「Codeup」本地标签写入失败，本轮数据未保存：', error);
       }
+      return undefined;
     }
   }
 
@@ -148,9 +160,10 @@
    * 处理标签被移动到其他提交的情况
    */
   function mergeTagRows(repoData, rows) {
+    const incomingTags = new Set(rows.map((row) => row.tag));
     const next = Object.create(null);
     for (const [sha, tags] of Object.entries(repoData)) {
-      const kept = tags.filter((tag) => !rows.some((row) => row.tag === tag));
+      const kept = incomingTags.size === 0 ? tags : tags.filter((tag) => !incomingTags.has(tag));
       if (kept.length > 0) {
         next[sha] = kept;
       }
@@ -174,6 +187,9 @@
     }
     return tags;
   }
+
+  let lastSavedTagsSig;
+  let lastSavedTagsRaw;
 
   /**
    * tags 页：抓当前列表的（标签名 → 短 sha）合并进存储
@@ -202,8 +218,16 @@
     }
 
     const data = readStore();
+    const currentRaw = getStoreRaw();
+    const sig = `${info.repoKey}\u0000${rows.map((row) => `${row.tag}\u0001${row.sha}`).join('\u0002')}`;
+    if (sig === lastSavedTagsSig && currentRaw === lastSavedTagsRaw && currentRaw !== undefined) {
+      return;
+    }
     const merged = mergeTagRows(readRepoData(data, info.repoKey), rows);
-    writeStore(JSON.stringify({ ...data, [info.repoKey]: merged }));
+    const nextData = { ...data, [info.repoKey]: merged };
+    const writtenRaw = writeStore(JSON.stringify(nextData), nextData);
+    lastSavedTagsSig = sig;
+    lastSavedTagsRaw = writtenRaw;
   }
 
   let commitCache;
@@ -228,12 +252,18 @@
 
     const data = readStore();
     if (!commitCache || commitCache.store !== data || commitCache.repoKey !== info.repoKey) {
+      const repoData = readRepoData(data, info.repoKey);
       commitCache = {
         store: data,
         repoKey: info.repoKey,
-        repoData: readRepoData(data, info.repoKey),
+        repoData,
+        hasTags: Object.keys(repoData).length > 0,
         rows: new WeakMap(),
       };
+    }
+
+    if (!commitCache.hasTags && !document.querySelector('.tag-badge-11ze')) {
+      return;
     }
 
     for (const row of document.querySelectorAll('li.commit-wrapper')) {
@@ -260,22 +290,77 @@
 
   GM_addStyle(css);
 
+  let observer = null;
+  let runScheduled = false;
+  let pendingWhileHidden = false;
+
   const runOperations = () => {
     const operations = [saveTags, markCommits];
 
-    for (const operation of operations) {
-      try {
-        operation();
-      } catch (error) {
-        console.error('「Codeup」' + operation.name + ' 运行错误：');
-        console.error(error);
+    try {
+      for (const operation of operations) {
+        try {
+          operation();
+        } catch (error) {
+          console.error('「Codeup」' + operation.name + ' 运行错误：');
+          console.error(error);
+        }
       }
+    } finally {
+      observer?.takeRecords?.();
     }
   };
 
-  const timer = setInterval(runOperations, 200);
+  const scheduleRun = () => {
+    if (document.hidden) {
+      pendingWhileHidden = true;
+      return;
+    }
+    if (runScheduled) return;
+    runScheduled = true;
+    const schedule = typeof queueMicrotask === 'function' ? queueMicrotask : (fn) => setTimeout(fn, 0);
+    schedule(() => {
+      runScheduled = false;
+      if (document.hidden) {
+        pendingWhileHidden = true;
+        return;
+      }
+      runOperations();
+    });
+  };
+
+  const handleStorage = (event) => {
+    if (!event?.key || event.key === storageKey) {
+      scheduleRun();
+    }
+  };
+
+  const handleVisibilityChange = () => {
+    if (!document.hidden && pendingWhileHidden) {
+      pendingWhileHidden = false;
+      scheduleRun();
+    }
+  };
+
+  if (document.hidden) {
+    pendingWhileHidden = true;
+  } else {
+    runOperations();
+  }
+
+  const observeRoot = document.body || document.documentElement;
+  if (typeof MutationObserver === 'function' && observeRoot) {
+    observer = new MutationObserver(scheduleRun);
+    observer.observe(observeRoot, { childList: true, subtree: true, characterData: true });
+  }
+
+  window.addEventListener('popstate', scheduleRun);
+  window.addEventListener('hashchange', scheduleRun);
+  window.navigation?.addEventListener?.('currententrychange', scheduleRun);
+  window.addEventListener('storage', handleStorage);
+  document.addEventListener?.('visibilitychange', handleVisibilityChange);
   window.addEventListener('beforeunload', () => {
-    clearInterval(timer);
+    observer?.disconnect();
   });
 
   // 测试钩子：浏览器中 __CODEUP_TEST__ 不存在，此分支永不执行

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Azure DevOps 优化
 // @namespace    https://github.com/11ze
-// @version      0.0.8
+// @version      0.0.9
 // @description  2026-12-10 加载时识别 ADO 页面；提交页 tag 改用主题强调色，提交标题复制收进更多菜单，Ctrl+滚轮平移 Monaco
 // @author       11ze
 // @match        *://*/*
@@ -93,16 +93,17 @@ ${TAG_PILL_SELECTOR}:hover {
 
   function injectTagStyles() {
     if (!isCommitsPage()) {
-      return;
+      return false;
     }
     // 固定 id 兼作一次性标记，与 yesdev 的 addStyles 一致
     if (document.getElementById('azure-devops-tag-style')) {
-      return;
+      return true;
     }
     const style = document.createElement('style');
     style.id = 'azure-devops-tag-style';
     style.textContent = STYLES;
     document.head.appendChild(style);
+    return true;
   }
 
   async function copyText(text) {
@@ -391,9 +392,69 @@ ${TAG_PILL_SELECTOR}:hover {
   bindWheelScroll();
   bindCopyActions();
 
-  const tagStyleTimer = setInterval(injectTagStyles, 200);
+  let tagStyleObserver = null;
+  let tagStyleCheckScheduled = false;
+  let tagStyleWatching = false;
+  let pendingTagStyleCheck = false;
+
+  function stopTagStyleWatch() {
+    if (tagStyleObserver) {
+      tagStyleObserver.disconnect();
+      tagStyleObserver = null;
+    }
+    if (tagStyleWatching) {
+      tagStyleWatching = false;
+      window.removeEventListener?.('popstate', scheduleTagStyleCheck);
+      window.navigation?.removeEventListener?.('currententrychange', scheduleTagStyleCheck);
+      document.removeEventListener?.('visibilitychange', handleTagStyleVisibility);
+    }
+  }
+
+  function runTagStyleCheck() {
+    tagStyleCheckScheduled = false;
+    if (document.hidden) {
+      pendingTagStyleCheck = true;
+      return;
+    }
+    if (injectTagStyles()) {
+      stopTagStyleWatch();
+    }
+  }
+
+  function scheduleTagStyleCheck() {
+    if (document.hidden) {
+      pendingTagStyleCheck = true;
+      return;
+    }
+    if (tagStyleCheckScheduled) {
+      return;
+    }
+    tagStyleCheckScheduled = true;
+    const schedule = typeof queueMicrotask === 'function' ? queueMicrotask : (fn) => setTimeout(fn, 0);
+    schedule(runTagStyleCheck);
+  }
+
+  function handleTagStyleVisibility() {
+    if (!document.hidden && pendingTagStyleCheck) {
+      pendingTagStyleCheck = false;
+      scheduleTagStyleCheck();
+    }
+  }
+
+  if (!injectTagStyles()) {
+    tagStyleWatching = true;
+    window.addEventListener('popstate', scheduleTagStyleCheck);
+    window.navigation?.addEventListener?.('currententrychange', scheduleTagStyleCheck);
+    document.addEventListener?.('visibilitychange', handleTagStyleVisibility);
+    const observeRoot = document.body || document.documentElement;
+    if (typeof MutationObserver === 'function' && observeRoot) {
+      tagStyleObserver = new MutationObserver(scheduleTagStyleCheck);
+      tagStyleObserver.observe(observeRoot, { childList: true, subtree: true });
+    }
+  }
+
   window.addEventListener('beforeunload', () => {
-    clearInterval(tagStyleTimer);
+    stopTagStyleWatch();
     if (pendingMenu && pendingMenu.timer) {
       clearTimeout(pendingMenu.timer);
     }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         拷贝漫画优化
 // @namespace    https://github.com/11ze
-// @version      0.0.4
+// @version      0.0.5
 // @description  2026-12-28 书架页记录每部漫画上次点击时的最新一话，为未读/有更新项显示右下角折页角标并支持跨分页一键全部标为已读
 // @author       11ze
 // @license      MIT
@@ -177,46 +177,112 @@
     return true;
   }
 
+  function matchesStoredRecords(raw, expected) {
+    if (raw === expected) return true;
+    const expectedKeys = Object.keys(expected);
+    if (raw === null) return expectedKeys.length === 0;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    const rawKeys = Object.keys(raw);
+    if (rawKeys.length !== expectedKeys.length) return false;
+    for (const key of expectedKeys) {
+      if (!Object.hasOwn(raw, key)) return false;
+      const a = raw[key];
+      const b = expected[key];
+      if (!a || typeof a !== 'object' || Array.isArray(a)) return false;
+      if (a.chapterId !== b.chapterId || a.at !== b.at) return false;
+    }
+    return true;
+  }
+
   // 双存镜像：Tampermonkey 整库导入会覆盖 GM，本机 localStorage 镜像可保留另一台设备的记录
-  const chapterStore = {
-    load() {
-      let gm = null;
-      try {
-        gm = filterRecords(GM_getValue(GM_KEY, null));
-      } catch {
-        // GM 读异常视同无键，镜像仍可恢复
-      }
-      let mirror = null;
-      try {
-        mirror = filterRecords(JSON.parse(localStorage.getItem(MIRROR_KEY)));
-      } catch {
-        // 镜像损坏视同无键
-      }
-      if (!gm && !mirror) return {};
-      const winner = mergeRecords(mirror ?? {}, gm ?? {});
-      if (!recordsEqual(gm, winner) || !recordsEqual(mirror, winner)) {
-        this.save(winner);
-      }
-      return winner;
-    },
-    save(value) {
-      let saved = true;
-      try {
-        GM_setValue(GM_KEY, value);
-      } catch {
-        saved = false;
-      }
-      try {
-        localStorage.setItem(MIRROR_KEY, JSON.stringify(value));
-      } catch {
-        // localStorage 不可写时降级只写 GM
-      }
-      return saved;
-    },
-  };
+  const chapterStore = (() => {
+    const cache = {
+      gmRef: undefined,
+      mirrorRaw: undefined,
+      winner: null,
+      valid: false,
+    };
+
+    function setCache(gmRef, mirrorRaw, winner, valid) {
+      cache.gmRef = gmRef;
+      cache.mirrorRaw = mirrorRaw;
+      cache.winner = winner;
+      cache.valid = valid;
+    }
+
+    return {
+      load() {
+        let gm = null;
+        let gmReadable = true;
+        try {
+          gm = GM_getValue(GM_KEY, null);
+        } catch {
+          gmReadable = false;
+        }
+        let mirrorRaw = null;
+        let mirrorReadable = true;
+        try {
+          mirrorRaw = localStorage.getItem(MIRROR_KEY);
+        } catch {
+          mirrorReadable = false;
+        }
+        if (
+          cache.valid
+          && gmReadable
+          && mirrorReadable
+          && mirrorRaw === cache.mirrorRaw
+          && (gm === cache.gmRef || matchesStoredRecords(gm, cache.winner))
+        ) {
+          return cache.winner;
+        }
+        const gmFiltered = gmReadable ? filterRecords(gm) : null;
+        let mirrorFiltered = null;
+        if (mirrorReadable && mirrorRaw !== null) {
+          try {
+            mirrorFiltered = filterRecords(JSON.parse(mirrorRaw));
+          } catch {
+            // 镜像损坏视同无键
+          }
+        }
+        if (!gmFiltered && !mirrorFiltered) {
+          const empty = {};
+          setCache(gm, mirrorRaw, empty, gmReadable && mirrorReadable);
+          return empty;
+        }
+        const winner = mergeRecords(mirrorFiltered ?? {}, gmFiltered ?? {});
+        if (!recordsEqual(gmFiltered, winner) || !recordsEqual(mirrorFiltered, winner)) {
+          this.save(winner);
+        } else {
+          setCache(gm, mirrorRaw, winner, gmReadable && mirrorReadable);
+        }
+        return winner;
+      },
+      save(value) {
+        let saved = true;
+        try {
+          GM_setValue(GM_KEY, value);
+        } catch {
+          saved = false;
+        }
+        let serialized = null;
+        try {
+          serialized = JSON.stringify(value);
+          localStorage.setItem(MIRROR_KEY, serialized);
+        } catch {
+          serialized = null;
+        }
+        if (saved && serialized !== null) {
+          setCache(value, serialized, value, true);
+        } else {
+          cache.valid = false;
+        }
+        return saved;
+      },
+    };
+  })();
 
   function markManyRead(entries, at) {
-    const records = chapterStore.load();
+    const records = { ...chapterStore.load() };
     for (const { pathWord, chapterId } of entries) {
       if (!Object.hasOwn(records, pathWord) || at >= records[pathWord].at) {
         records[pathWord] = { chapterId, at };
@@ -266,11 +332,30 @@
     };
   }
 
+  const cardInfoCache = new WeakMap();
+
   function parseCardInfo(card) {
     if (!card) return null;
+    if (typeof card.querySelector === 'function') {
+      const chapterAnchor = card.querySelector('a[href*="/chapter/"]');
+      if (chapterAnchor) {
+        const href = chapterAnchor.getAttribute('href');
+        const cached = cardInfoCache.get(card);
+        if (cached && cached.href === href) return cached.info;
+        const info = parseChapterHref(href);
+        if (info) {
+          cardInfoCache.set(card, { href, info });
+          return info;
+        }
+      }
+    }
     for (const anchor of card.querySelectorAll('a')) {
-      const info = parseChapterHref(anchor.getAttribute('href'));
-      if (info) return info;
+      const href = anchor.getAttribute('href');
+      const info = parseChapterHref(href);
+      if (info) {
+        cardInfoCache.set(card, { href, info });
+        return info;
+      }
     }
     return null;
   }
@@ -460,8 +545,12 @@
     return btn;
   }
 
+  let hasInjectedUi = false;
+
   function cleanupPage() {
     clearToast();
+    if (!hasInjectedUi) return;
+    hasInjectedUi = false;
     for (const list of document.querySelectorAll(`.${LIST_CLASS}`)) {
       list.classList.remove(LIST_CLASS);
     }
@@ -479,6 +568,7 @@
         cleanupPage();
         return;
       }
+      hasInjectedUi = true;
       ensureMarkAllButton();
       for (const list of document.querySelectorAll(LIST_SELECTOR)) {
         if (!list.classList.contains(LIST_CLASS)) {
@@ -517,33 +607,80 @@
   }
 
   let syncScheduled = false;
+
   function scheduleSync() {
-    if (syncScheduled) return;
+    if (document.hidden || syncScheduled) return;
     syncScheduled = true;
     queueMicrotask(() => {
       syncScheduled = false;
+      if (document.hidden) return;
       syncPage();
     });
   }
 
-  function handleVisibilityChange() {
-    if (!document.hidden) scheduleSync();
+  function isOwnUiNode(node) {
+    if (!node) return false;
+    const el = node.classList ? node : node.parentElement;
+    if (!el || !el.classList) return false;
+    if (el.classList.contains(TOAST_CLASS) || el.classList.contains(MARK_ALL_CLASS)) return true;
+    return typeof el.closest === 'function' && Boolean(el.closest(`.${TOAST_CLASS}, .${MARK_ALL_CLASS}`));
   }
 
-  GM_addStyle(STYLE_CSS);
-  document.addEventListener('click', handleCardPointer);
-  document.addEventListener('auxclick', handleCardPointer);
-  document.addEventListener('visibilitychange', handleVisibilityChange);
-  window.addEventListener('popstate', scheduleSync);
-  window.addEventListener('hashchange', scheduleSync);
+  function areAllOwnNodes(nodes) {
+    for (let i = 0; i < nodes.length; i++) {
+      if (!isOwnUiNode(nodes[i])) return false;
+    }
+    return true;
+  }
 
-  syncPage();
+  function isOwnMutationRecord(record) {
+    if (isOwnUiNode(record.target)) return true;
+    if (record.type !== 'childList') return false;
+    const added = record.addedNodes;
+    const removed = record.removedNodes;
+    const hasAdded = Boolean(added && added.length > 0);
+    const hasRemoved = Boolean(removed && removed.length > 0);
+    if (!hasAdded && !hasRemoved) return false;
+    if (hasAdded && !areAllOwnNodes(added)) return false;
+    if (hasRemoved && !areAllOwnNodes(removed)) return false;
+    return true;
+  }
 
-  // Vue 2 挂载时会替换原 #person 节点，直接观察 body 避免绑定失效；
-  // 监听 href 属性变化，覆盖点站点「刷新列表」时按 key 原地复用节点更新章节链接的场景
-  const observeRoot = document.body || document.documentElement;
-  if (observeRoot) {
-    observer = new MutationObserver(scheduleSync);
+  function handleMutations(records) {
+    if (Array.isArray(records) && records.length > 0) {
+      let hasExternal = false;
+      for (let i = 0; i < records.length; i++) {
+        if (!isOwnMutationRecord(records[i])) {
+          hasExternal = true;
+          break;
+        }
+      }
+      if (!hasExternal) return;
+    }
+    scheduleSync();
+  }
+
+  function handleVisibilityChange() {
+    if (!document.hidden) {
+      scheduleSync();
+    }
+  }
+
+  let styleInjected = false;
+
+  function ensureStyles() {
+    if (styleInjected) return;
+    styleInjected = true;
+    GM_addStyle(STYLE_CSS);
+  }
+
+  function ensureObserver() {
+    if (observer) return;
+    // Vue 2 挂载时会替换原 #person 节点，直接观察 body 避免绑定失效；
+    // 监听 href 属性变化，覆盖点站点「刷新列表」时按 key 原地复用节点更新章节链接的场景
+    const observeRoot = document.body || document.documentElement;
+    if (!observeRoot || typeof MutationObserver !== 'function') return;
+    observer = new MutationObserver(handleMutations);
     observer.observe(observeRoot, {
       childList: true,
       subtree: true,
@@ -551,6 +688,38 @@
       attributeFilter: ['href'],
     });
   }
+
+  function stopObserver() {
+    if (!observer) return;
+    observer.disconnect();
+    observer = null;
+  }
+
+  function syncRoute(immediate) {
+    if (isShujiaPage(location.pathname)) {
+      ensureStyles();
+      ensureObserver();
+      if (document.hidden) return;
+      if (immediate) syncPage();
+      else scheduleSync();
+      return;
+    }
+    stopObserver();
+    cleanupPage();
+  }
+
+  function handleRouteChange() {
+    syncRoute(false);
+  }
+
+  document.addEventListener('click', handleCardPointer);
+  document.addEventListener('auxclick', handleCardPointer);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('popstate', handleRouteChange);
+  window.addEventListener('hashchange', handleRouteChange);
+  window.navigation?.addEventListener?.('currententrychange', handleRouteChange);
+
+  syncRoute(true);
 
   if (window.__COPYMANGA_TEST__) {
     window.__COPYMANGA_TEST__.hooks = {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         亮暗色切换
 // @namespace    https://github.com/11ze
-// @version      0.3.5
+// @version      0.3.6
 // @description  2026-12-25 升级双向动态 OKLCH 改色引擎：引入 APCA-W3 感知对比度闭环与有效背景合成、CSS Color 4 半变量颜色函数解析（Tailwind v3 等）、零模糊 box-shadow 语义分层与保留背景边框保护；保留 CSSOM 镜像、CSS 变量三角色分身、双向单色图标与右上角纯平四分之一圆贴边角标
 // @author       11ze
 // @match        *://*/*
@@ -198,28 +198,38 @@
     return start + (end - start) * clamp01(t);
   }
 
-  const SRGB_TO_LINEAR_LUT = new Float64Array(256);
-  const APCA_LUT = new Float64Array(256);
-  for (let i = 0; i < 256; i++) {
-    const v = i / 255;
-    SRGB_TO_LINEAR_LUT[i] = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-    APCA_LUT[i] = v ** 2.4;
-  }
-
+  let colorLutsReady = false;
+  let srgbToLinearLut = null;
+  let apcaLut = null;
   const LINEAR_TO_SRGB_STEPS = 4096;
-  const LINEAR_TO_SRGB_LUT = new Float32Array(LINEAR_TO_SRGB_STEPS + 1);
-  for (let i = 0; i <= LINEAR_TO_SRGB_STEPS; i++) {
-    const v = i / LINEAR_TO_SRGB_STEPS;
-    LINEAR_TO_SRGB_LUT[i] = 1.055 * (v ** (1 / 2.4)) - 0.055;
+  let linearToSrgbLut = null;
+
+  function ensureColorLuts() {
+    if (colorLutsReady) return;
+    srgbToLinearLut = new Float64Array(256);
+    apcaLut = new Float64Array(256);
+    for (let i = 0; i < 256; i++) {
+      const v = i / 255;
+      srgbToLinearLut[i] = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      apcaLut[i] = v ** 2.4;
+    }
+    linearToSrgbLut = new Float32Array(LINEAR_TO_SRGB_STEPS + 1);
+    for (let i = 0; i <= LINEAR_TO_SRGB_STEPS; i++) {
+      const v = i / LINEAR_TO_SRGB_STEPS;
+      linearToSrgbLut[i] = 1.055 * (v ** (1 / 2.4)) - 0.055;
+    }
+    colorLutsReady = true;
   }
 
   function createRingCache(limit) {
-    let curr = new Map();
-    let prev = new Map();
+    let curr = null;
+    let prev = null;
     return {
       get(key) {
+        if (!curr) return undefined;
         const hit = curr.get(key);
         if (hit !== undefined) return hit;
+        if (!prev) return undefined;
         const oldHit = prev.get(key);
         if (oldHit !== undefined) {
           curr.set(key, oldHit);
@@ -228,7 +238,9 @@
         return undefined;
       },
       set(key, value) {
-        if (curr.size >= limit) {
+        if (!curr) {
+          curr = new Map();
+        } else if (curr.size >= limit) {
           prev = curr;
           curr = new Map();
         }
@@ -276,19 +288,21 @@
   }
 
   function srgbToLinear(channel) {
-    if (isByteInt(channel)) return SRGB_TO_LINEAR_LUT[channel];
+    if (!colorLutsReady) ensureColorLuts();
+    if (isByteInt(channel)) return srgbToLinearLut[channel];
     const value = channel / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   }
 
   function linearToSrgb(value) {
+    if (!colorLutsReady) ensureColorLuts();
     const clamped = clamp01(value);
     if (clamped <= 0.0031308) return Math.round(12.92 * clamped * 255);
     const scaled = clamped * LINEAR_TO_SRGB_STEPS;
     const idx = scaled | 0;
     const srgb = idx >= LINEAR_TO_SRGB_STEPS
-      ? LINEAR_TO_SRGB_LUT[LINEAR_TO_SRGB_STEPS]
-      : LINEAR_TO_SRGB_LUT[idx] + (LINEAR_TO_SRGB_LUT[idx + 1] - LINEAR_TO_SRGB_LUT[idx]) * (scaled - idx);
+      ? linearToSrgbLut[LINEAR_TO_SRGB_STEPS]
+      : linearToSrgbLut[idx] + (linearToSrgbLut[idx + 1] - linearToSrgbLut[idx]) * (scaled - idx);
     return Math.round(clamp01(srgb) * 255);
   }
 
@@ -297,9 +311,10 @@
   }
 
   function apcaY(red, green, blue) {
-    const lr = isByteInt(red) ? APCA_LUT[red] : (clamp01(red / 255) ** 2.4);
-    const lg = isByteInt(green) ? APCA_LUT[green] : (clamp01(green / 255) ** 2.4);
-    const lb = isByteInt(blue) ? APCA_LUT[blue] : (clamp01(blue / 255) ** 2.4);
+    if (!colorLutsReady) ensureColorLuts();
+    const lr = isByteInt(red) ? apcaLut[red] : (clamp01(red / 255) ** 2.4);
+    const lg = isByteInt(green) ? apcaLut[green] : (clamp01(green / 255) ** 2.4);
+    const lb = isByteInt(blue) ? apcaLut[blue] : (clamp01(blue / 255) ** 2.4);
     const y = 0.2126729 * lr + 0.7151522 * lg + 0.0721750 * lb;
     return y > 0.022 ? y : y + (0.022 - y) ** 1.414;
   }
@@ -3173,8 +3188,9 @@
   }
 
   function resolveEffectiveBg(element, ownBg, pendingBgRgba, target, effectiveBgMap) {
+    const hasFallbackAttr = state.dom.patchedFallback.has(element);
     const ownCandidate = pendingBgRgba
-      || (element.hasAttribute?.(FALLBACK_BG_ATTR) ? parseColorCached(element.style.getPropertyValue('background-color')) : ownBg);
+      || (hasFallbackAttr && element.hasAttribute?.(FALLBACK_BG_ATTR) ? parseColorCached(element.style.getPropertyValue('background-color')) : ownBg);
     if (ownCandidate && ownCandidate[3] >= 0.99) {
       effectiveBgMap.set(element, ownCandidate);
       return ownCandidate;
@@ -3187,7 +3203,7 @@
         baseRgb = cached;
         break;
       }
-      const curFallback = cur.hasAttribute?.(FALLBACK_BG_ATTR)
+      const curFallback = state.dom.patchedFallback.has(cur) && cur.hasAttribute?.(FALLBACK_BG_ATTR)
         ? parseColorCached(cur.style.getPropertyValue('background-color'))
         : null;
       const curRaw = curFallback ? null : getComputedStyle(cur).backgroundColor;
@@ -3208,8 +3224,9 @@
     return resolved;
   }
 
-  function planFgFallback(element, fgRaw, fg, effectiveBg, backupRecord, plan) {
-    if (!fgRaw || !fg || fg[3] < 0.5 || element.hasAttribute?.(FALLBACK_FG_ATTR)) return;
+  function planFgFallback(element, fgRaw, effectiveBg, backupRecord, plan) {
+    if (!fgRaw) return;
+    if (state.dom.patchedFallback.has(element) && element.hasAttribute?.(FALLBACK_FG_ATTR)) return;
     if (backupRecord?.has('color')) return;
     const useCache = isByteInt(effectiveBg[0]) && isByteInt(effectiveBg[1]) && isByteInt(effectiveBg[2]);
     const cacheKey = useCache ? `${fgRaw}|${(effectiveBg[0] << 16) | (effectiveBg[1] << 8) | effectiveBg[2]}` : '';
@@ -3222,6 +3239,8 @@
         return;
       }
     }
+    const fg = parseColorCached(fgRaw);
+    if (!fg || fg[3] < 0.5) return;
     const effBgL = rgbToOklchCached(effectiveBg[0], effectiveBg[1], effectiveBg[2]).L;
     const wantLighter = effBgL < 0.55;
     const currentLc = apcaContrast(fg, effectiveBg);
@@ -3361,7 +3380,6 @@
     const bg = hasBg ? parseColorCached(bgRaw) : null;
     const pendingBgRgba = hasBg ? planBgFallback(element, bgRaw, bg, patchedInlineBg, target, plan) : null;
     const fgRaw = cs.color;
-    const fg = parseColorCached(fgRaw);
     const bgImg = cs.backgroundImage;
     if (bgImg && bgImg !== 'none') {
       planDecorativeBackdropDim(element, cs, bgImg, plan);
@@ -3375,7 +3393,7 @@
     }
     const effectiveBg = resolveEffectiveBg(element, bg, pendingBgRgba, target, effectiveBgMap);
     const backupRecord = state.dom.inlineBackups.get(element);
-    planFgFallback(element, fgRaw, fg, effectiveBg, backupRecord, plan);
+    planFgFallback(element, fgRaw, effectiveBg, backupRecord, plan);
     planBorderAndOutlineFallback(element, cs, backupRecord, target, plan);
     planScrollbarFallback(element, cs.scrollbarColor, backupRecord, target, plan);
   }

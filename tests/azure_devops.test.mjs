@@ -153,9 +153,14 @@ function loadScript({
   const intervals = [];
   const cleared = [];
   const windowListeners = {};
+  const windowListenerMap = {};
+  const windowRemoved = [];
   const documentListeners = {};
   const documentAdds = [];
   const timeouts = [];
+  const observers = [];
+  const navigationListeners = {};
+  const navigationRemoved = [];
   const markerSet = new Set(markers);
   const root = makeEl();
   const head = root.appendChild(makeEl('head'));
@@ -166,6 +171,24 @@ function loadScript({
       activeClipboard.written = text;
     },
   };
+
+  class FakeMutationObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.disconnected = false;
+      this.observed = [];
+      observers.push(this);
+    }
+    observe(target, options) {
+      this.observed.push({ target, options });
+    }
+    disconnect() {
+      this.disconnected = true;
+    }
+    takeRecords() {
+      return [];
+    }
+  }
 
   const sandbox = {
     console: {
@@ -178,6 +201,19 @@ function loadScript({
       href: `https://example.test${pathname}`,
     },
     navigator: { clipboard: activeClipboard },
+    navigation: {
+      addEventListener(type, fn) {
+        (navigationListeners[type] ??= []).push(fn);
+      },
+      removeEventListener(type, fn) {
+        navigationRemoved.push({ type, fn });
+        if (navigationListeners[type]) {
+          navigationListeners[type] = navigationListeners[type].filter((item) => item !== fn);
+        }
+      },
+    },
+    MutationObserver: FakeMutationObserver,
+    queueMicrotask: (fn) => fn(),
     setInterval(fn, ms) {
       intervals.push({ fn, ms });
       return intervals.length;
@@ -192,6 +228,13 @@ function loadScript({
     clearTimeout() {},
     addEventListener(type, fn) {
       windowListeners[type] = fn;
+      (windowListenerMap[type] ??= []).push(fn);
+    },
+    removeEventListener(type, fn) {
+      windowRemoved.push({ type, fn });
+      if (windowListenerMap[type]) {
+        windowListenerMap[type] = windowListenerMap[type].filter((item) => item !== fn);
+      }
     },
     KeyboardEvent: class {
       constructor(type, init = {}) {
@@ -204,6 +247,7 @@ function loadScript({
     document: {
       head,
       body,
+      hidden: false,
       addEventListener(type, fn, listenerOptions) {
         documentAdds.push({ type, fn, options: listenerOptions });
         documentListeners[type] = { fn, options: listenerOptions };
@@ -246,7 +290,12 @@ function loadScript({
     intervals,
     cleared,
     timeouts,
+    observers,
+    navigationListeners,
+    navigationRemoved,
     windowListeners,
+    windowListenerMap,
+    windowRemoved,
     documentListeners,
     documentAdds,
     errors,
@@ -257,20 +306,19 @@ function styleNodes(head) {
   return head.children.filter((el) => el.tag === 'style');
 }
 
-test('ADO 页面加载时启用：绑定一次滚轮，提交页轮询注入样式', () => {
-  const { head, hooks, intervals, documentAdds, errors } = loadScript();
+test('ADO 页面加载时启用：绑定一次滚轮，提交页立即注入样式且零轮询零观察器', () => {
+  const { head, hooks, intervals, observers, documentAdds, errors } = loadScript();
   assert.deepEqual(errors, []);
   assert.equal(typeof hooks.isAzureDevOpsPage, 'function');
   assert.equal(hooks.isAzureDevOpsPage(), true);
-  assert.equal(intervals.length, 1);
-  assert.equal(intervals[0].ms, 200);
+  assert.equal(intervals.length, 0);
+  assert.equal(observers.length, 0);
 
   const wheelAdds = documentAdds.filter((item) => item.type === 'wheel');
   assert.equal(wheelAdds.length, 1);
   assert.equal(wheelAdds[0].options.passive, false);
   assert.equal(wheelAdds[0].options.capture, true);
 
-  intervals[0].fn();
   const styles = styleNodes(head);
   assert.equal(styles.length, 1);
   assert.equal(styles[0].id, 'azure-devops-tag-style');
@@ -279,36 +327,53 @@ test('ADO 页面加载时启用：绑定一次滚轮，提交页轮询注入样�
   assert.match(styles[0].textContent, /--text-primary-color/);
   assert.match(styles[0].textContent, /:hover\s*\{[^}]*--palette-primary-tint-40/);
 
-  intervals[0].fn();
+  assert.equal(hooks.injectTagStyles(), true);
   assert.equal(documentAdds.filter((item) => item.type === 'wheel').length, 1);
 });
 
-test('非提交页不注入，SPA 切到提交页后下一轮询补注入', () => {
-  const { head, intervals, sandbox } = loadScript({ pathname: '/SystemDevelopment/x/_git/y/pulls' });
-  intervals[0].fn();
+test('非提交页不注入，SPA 切到提交页后自动补注入并断开观察器与路由监听', () => {
+  const { head, intervals, observers, navigationListeners, navigationRemoved, windowRemoved, sandbox } = loadScript({
+    pathname: '/SystemDevelopment/x/_git/y/pulls',
+  });
+  assert.equal(intervals.length, 0);
   assert.equal(styleNodes(head).length, 0);
+  assert.equal(observers.length, 1);
+  assert.equal(observers[0].disconnected, false);
 
   sandbox.location.pathname = '/SystemDevelopment/x/_git/y/commits';
-  intervals[0].fn();
+  navigationListeners.currententrychange[0]();
   assert.equal(styleNodes(head).length, 1);
   assert.equal(styleNodes(head)[0].id, 'azure-devops-tag-style');
+  assert.equal(observers[0].disconnected, true);
+  assert.ok(navigationRemoved.some((item) => item.type === 'currententrychange'));
+  assert.ok(windowRemoved.some((item) => item.type === 'popstate'));
 });
 
-test('重复轮询保持单个 style，beforeunload 清理定时器', () => {
-  const { head, hooks, intervals, cleared, windowListeners } = loadScript();
+test('非提交页 DOM 变更触发补注入；beforeunload 清理未断开的观察器', () => {
+  const first = loadScript({ pathname: '/SystemDevelopment/x/_git/y/pulls' });
+  first.sandbox.location.pathname = '/SystemDevelopment/x/_git/y/commits';
+  first.observers[0].callback();
+  assert.equal(styleNodes(first.head).length, 1);
+  assert.equal(first.observers[0].disconnected, true);
+
+  const second = loadScript({ pathname: '/SystemDevelopment/x/_git/y/pulls' });
+  assert.equal(second.observers[0].disconnected, false);
+  second.windowListeners.beforeunload();
+  assert.equal(second.observers[0].disconnected, true);
+});
+
+test('重复调用 injectTagStyles 保持单个 style', () => {
+  const { head, hooks } = loadScript();
   hooks.injectTagStyles();
-  intervals[0].fn();
-  intervals[0].fn();
+  hooks.injectTagStyles();
   assert.equal(styleNodes(head).length, 1);
-
-  windowListeners.beforeunload();
-  assert.deepEqual(cleared, [1]);
 });
 
-test('非 ADO 页面加载时直接退出：不暴露钩子、不建定时器、不绑定滚轮', () => {
-  const { hooks, intervals, cleared, documentAdds, errors } = loadScript({ markers: [] });
+test('非 ADO 页面加载时直接退出：不暴露钩子、不建定时器、不建观察器、不绑定滚轮', () => {
+  const { hooks, intervals, cleared, observers, documentAdds, errors } = loadScript({ markers: [] });
   assert.equal(hooks, undefined);
   assert.equal(intervals.length, 0);
+  assert.equal(observers.length, 0);
   assert.deepEqual(cleared, []);
   assert.equal(documentAdds.length, 0);
   assert.deepEqual(errors, []);
@@ -317,7 +382,7 @@ test('非 ADO 页面加载时直接退出：不暴露钩子、不建定时器、
 test('ADO Server 的 /_static/tfs/ 资源也能识别', () => {
   const { hooks, intervals, documentAdds } = loadScript({ markers: ['tfs'] });
   assert.equal(hooks.isAzureDevOpsPage(), true);
-  assert.equal(intervals.length, 1);
+  assert.equal(intervals.length, 0);
   assert.equal(documentAdds.filter((item) => item.type === 'wheel').length, 1);
 });
 

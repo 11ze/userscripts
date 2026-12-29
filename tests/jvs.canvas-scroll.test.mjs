@@ -78,9 +78,13 @@ function loadScriptHooks() {
   const stage = makeCanvasStage();
   const body = fakeEl();
   let inCanvas = true;
+  const winListeners = {};
 
   const { hooks } = loadJvsHooks({
     location: { href: 'https://jvs.example.com/#/ruleDesign?id=1' },
+    addEventListener(type, fn) {
+      (winListeners[type] ??= []).push(fn);
+    },
     document: {
       getElementsByTagName: () => [{ href: 'data:text/css,/*jvs-ui*/' }],
       querySelector: (selector) => {
@@ -100,6 +104,7 @@ function loadScriptHooks() {
   return {
     hooks,
     stage,
+    winListeners,
     runner: () => hooks.createOperationRunner([hooks.canvasScrollOperation], () => {}),
     /** 模拟画布重建：宿主与容器整体重建（canvas 实例也换新）；带 activeTool 时同时切换画布身份 */
     rebuildCanvas(activeTool) {
@@ -109,6 +114,9 @@ function loadScriptHooks() {
     },
     leaveCanvas() {
       inCanvas = false;
+    },
+    enterCanvas() {
+      inCanvas = true;
     },
   };
 }
@@ -377,4 +385,50 @@ test('宿主组件链上没有 offsetXY 字段时静默跳过，不抛错', () =
 
   fireWheel(stage, wheelEvent({ deltaY: 100 }));
   assert.deepEqual(stage.canvas.calls[0], [0, -100], 'wheel 平移本身不受影响');
+});
+
+test('无轮询捕获：wheel 与 mouseup 后不依赖 probe 也能在画布重建时恢复平移', () => {
+  const ctx = loadScriptHooks();
+  const { hooks, stage } = ctx;
+
+  hooks.setCanvasScroll();
+  // 模拟原生左键拖拽平移（拖出容器外在 window 上松手），mouseup 捕获 offset 与 identity
+  stage.canvas.offset = [-80, -45];
+  assert.ok(ctx.winListeners.mouseup?.length === 1, '应在 window 上只挂载一次 mouseup 监听捕获拖拽平移');
+  ctx.winListeners.mouseup[0]();
+
+  ctx.rebuildCanvas();
+  assert.match(hooks.canvasScrollOperation.probe(), /^restore@/, '无需中间轮询 tick 也应识别为 restore');
+  hooks.setCanvasScroll();
+  assert.deepEqual(stage.canvas.calls[0], [-80, -45], '应恢复拖拽后的平移');
+
+  // wheel 后同样直接记录，不依赖中间 probe
+  fireWheel(stage, wheelEvent({ deltaY: 30 })); // [-80, -75]
+  ctx.rebuildCanvas();
+  assert.match(hooks.canvasScrollOperation.probe(), /^restore@/);
+  hooks.setCanvasScroll();
+  assert.deepEqual(stage.canvas.calls[0], [-80, -75], '应恢复 wheel 后的平移');
+});
+
+test('离开画布与切换画布窗口期：window mouseup 不读取旧画布也不串写新画布身份', () => {
+  const ctx = loadScriptHooks();
+  const { hooks, stage } = ctx;
+  const oldCanvas = stage.canvas;
+  let oldReads = 0;
+  oldCanvas.getOffset = () => { oldReads++; return [-90, -60]; };
+
+  hooks.setCanvasScroll();
+  oldReads = 0;
+
+  // 1. 离开画布后 mouseup 不得再调用已卸载画布的 getOffset()
+  ctx.leaveCanvas();
+  ctx.winListeners.mouseup[0]();
+  assert.equal(oldReads, 0, '离开画布后不得再读取已卸载画布的 offset');
+
+  // 2. 切换画布窗口期：DOM 已换新画布实例与新身份，但 setCanvasScroll 尚未运行
+  ctx.enterCanvas();
+  ctx.rebuildCanvas('循环容器');
+  ctx.winListeners.mouseup[0]();
+  assert.equal(oldReads, 0, '切换画布窗口期不得读取旧画布 offset');
+  assert.match(hooks.canvasScrollOperation.probe(), /^mount@/, '不得把旧画布偏移误套到新画布');
 });

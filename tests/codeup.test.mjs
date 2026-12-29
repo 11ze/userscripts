@@ -308,10 +308,18 @@ test('saveTags：相同标签快照连续保存 50 次只写入一次，标签�
     'millcloud/edf/jvs': { aaa11122: ['v1'] },
   });
 
+  // 外部把存储写坏为非法 JSON 后，saveTags 必须识别损坏并用当前页有效数据修复
+  storage.dump()['codeup-tags-11ze'] = '{broken';
+  hooks.saveTags();
+  assert.equal(storage.writes.length, 2, '外部写坏存储后 saveTags 应重新写入修复');
+  assertJson(JSON.parse(storage.dump()['codeup-tags-11ze']), {
+    'millcloud/edf/jvs': { aaa11122: ['v1'] },
+  });
+
   rows[0].replaceWith(fakeTagRow('v1', 'bbb22222'));
   hooks.saveTags();
   hooks.saveTags();
-  assert.equal(storage.writes.length, 2);
+  assert.equal(storage.writes.length, 3);
   assertJson(JSON.parse(storage.dump()['codeup-tags-11ze']), {
     'millcloud/edf/jvs': { bbb22222: ['v1'] },
   });
@@ -557,21 +565,79 @@ test('提交页保持打开时，徽章跟随标签移动，缓存清空后移�
   const storage = tagStorage({ aaa: ['v1'] });
   const titles = [fakeTitle(), fakeTitle()];
   const rows = ['aaa', 'bbb'].map((sha, i) => fakeCommitRow(sha, titles[i]));
-  let tick;
+  const windowListeners = {};
+  const observers = [];
+  let intervalCalls = 0;
+  class FakeMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.disconnected = false;
+      this.takeRecordsCalls = 0;
+      this.options = null;
+      observers.push(this);
+    }
+    observe(_target, options) { this.options = options; }
+    disconnect() { this.disconnected = true; }
+    takeRecords() { this.takeRecordsCalls++; return []; }
+  }
   loadScriptHooks(fakeDoc([], rows), {
-    location: commitsLocation, localStorage: storage, setInterval(fn) { tick = fn; },
+    location: commitsLocation,
+    localStorage: storage,
+    setInterval() { intervalCalls++; return 0; },
+    MutationObserver: FakeMutationObserver,
+    queueMicrotask: (fn) => fn(),
+    addEventListener(type, fn) { (windowListeners[type] ??= []).push(fn); },
     console: { error(message) { throw new Error(String(message)); } },
   });
-  tick();
+  assert.equal(intervalCalls, 0, '不应启动 setInterval 轮询');
+  assert.equal(observers.length, 1);
+  assert.equal(observers[0].options?.characterData, true, '观察器应开启 characterData 覆盖 React 原地更新文本');
   const badge = titles[0].children[0];
-  tick();
+  assert.equal(badge.textContent, '🏷 v1');
+  observers[0].cb();
   assert.equal(titles[0].children[0], badge);
+  assert.ok(observers[0].takeRecordsCalls >= 1, '运行后应调用 takeRecords 抑制自触发');
   storage.setItem('codeup-tags-11ze', JSON.stringify({ 'millcloud/edf/jvs': { bbb: ['v1'] } }));
-  tick();
+  windowListeners.storage[0]({ key: 'codeup-tags-11ze' });
   assert.deepEqual(titles.map((el) => el.textContent), ['', '🏷 v1']);
   storage.setItem('codeup-tags-11ze', '{}');
-  tick();
+  windowListeners.storage[0]({ key: 'codeup-tags-11ze' });
   assert.equal(titles[1].children.length, 0);
+  windowListeners.beforeunload[0]();
+  assert.equal(observers[0].disconnected, true);
+});
+
+test('后台标签页暂停刷新，恢复可见后合并刷新且零定时器', () => {
+  const storage = tagStorage({ aaa: ['v1'] });
+  const title = fakeTitle();
+  const doc = fakeDoc([], [fakeCommitRow('aaa', title)]);
+  doc.hidden = true;
+  const docListeners = {};
+  const windowListeners = {};
+  const observers = [];
+  let intervalCalls = 0;
+  doc.addEventListener = (type, fn) => { (docListeners[type] ??= []).push(fn); };
+  class FakeMutationObserver {
+    constructor(cb) { this.cb = cb; observers.push(this); }
+    observe() {}
+    disconnect() {}
+    takeRecords() { return []; }
+  }
+  loadScriptHooks(doc, {
+    location: commitsLocation,
+    localStorage: storage,
+    setInterval() { intervalCalls++; return 0; },
+    MutationObserver: FakeMutationObserver,
+    queueMicrotask: (fn) => fn(),
+    addEventListener(type, fn) { (windowListeners[type] ??= []).push(fn); },
+  });
+  assert.equal(intervalCalls, 0);
+  assert.equal(title.children.length, 0, '后台标签页初始化时暂不渲染');
+  observers[0].cb();
+  assert.equal(title.children.length, 0, '后台期间 DOM 变更暂停执行');
+  doc.hidden = false;
+  docListeners.visibilitychange[0]();
+  assert.equal(title.textContent, '🏷 v1', '恢复可见后合并刷新');
 });
 
 test('缓存不变时复用匹配结果，提交行换 SHA 或仓库时重新匹配', () => {

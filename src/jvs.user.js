@@ -7,7 +7,7 @@
 // @grant       GM_addStyle
 // @license     MIT
 // @author      11ze
-// @version     0.8.31
+// @version     0.8.32
 // @description 2026-12-01 日志按钮可拖到视口任意位置，弹窗随之避让不出屏
 // ==/UserScript==
 
@@ -189,6 +189,8 @@
 
   // ==================== 本地存储工具 ====================
 
+  const storageRawCache = new Map();
+
   const jvsStorage = {
     get: (key, defaultValue = null) => {
       try {
@@ -200,9 +202,27 @@
         return defaultValue;
       }
     },
+    getCached: (key, defaultValue) => {
+      try {
+        const raw = localStorage.getItem(key);
+        const cached = storageRawCache.get(key);
+        if (cached && cached.raw === raw) {
+          return cached.parsed;
+        }
+        const parsed = raw ? JSON.parse(raw) : defaultValue;
+        storageRawCache.set(key, { raw, parsed });
+        return parsed;
+      } catch (error) {
+        console.error(`读取本地存储失败 [${key}]:`, error);
+        jvsStorage.remove(key);
+        return defaultValue;
+      }
+    },
     set: (key, value) => {
       try {
-        localStorage.setItem(key, JSON.stringify(value));
+        const serialized = JSON.stringify(value);
+        localStorage.setItem(key, serialized);
+        storageRawCache.delete(key);
         return true;
       } catch (error) {
         console.error(`写入本地存储失败 [${key}]:`, error);
@@ -212,6 +232,7 @@
     remove: (key) => {
       try {
         localStorage.removeItem(key);
+        storageRawCache.delete(key);
       } catch (error) {
         console.error(`删除本地存储失败 [${key}]:`, error);
       }
@@ -517,9 +538,10 @@
    * apply 返回 false 时保留待处理键；抛错时键同样不记录。
    * 失败（抛错或返回 false）前两次下一 tick 立即重试，第 3 次起按 2/4/8…（最多 20 tick）指数退避，
    * 成功后退避计数清零——瞬时故障自愈，持续故障不再每 tick 写盘与刷屏。
+   * 返回的 tick 附带 `hasPendingFailures()` 查询是否存在待重试失败项。
    * @param {Array<Function | {name: string, probe: Function, apply: Function}>} operations
    * @param {(name: string, error: unknown) => void} onError - 单个操作出错时的回调
-   * @returns {() => void} tick 函数
+   * @returns {Function & { hasPendingFailures: () => boolean }} tick 函数
    */
   function createOperationRunner(operations, onError) {
     const lastKeys = new Map();
@@ -534,7 +556,7 @@
       failures.set(operation, { count, nextTick: tickCount + delay, key });
     }
 
-    return function tick() {
+    function tick() {
       tickCount += 1;
       for (const operation of operations) {
         const failure = failures.get(operation);
@@ -578,7 +600,22 @@
           onError(operation.name, error);
         }
       }
+    }
+
+    tick.hasPendingFailures = () => failures.size > 0;
+    tick.getNextRetryTicks = () => {
+      if (failures.size === 0) return 0;
+      let minWait = Infinity;
+      for (const failure of failures.values()) {
+        const wait = Math.max(1, failure.nextTick - tickCount);
+        if (wait < minWait) minWait = wait;
+      }
+      return minWait;
     };
+    tick.advanceTicks = (delta) => {
+      if (delta > 0) tickCount += delta;
+    };
+    return tick;
   }
 
   /**
@@ -655,8 +692,12 @@
     return jvsStorage.get(STORAGE_KEYS.APP_NAME_MAP, {});
   }
 
+  function getAppNameMapCached() {
+    return jvsStorage.getCached(STORAGE_KEYS.APP_NAME_MAP, {});
+  }
+
   function getAppIdName(jvsAppId) {
-    const appNameMap = getAppNameMap();
+    const appNameMap = getAppNameMapCached();
     return appNameMap[jvsAppId] ?? '';
   }
 
@@ -768,6 +809,10 @@
     return jvsStorage.get(STORAGE_KEYS.APP_MODE_MAP, {});
   }
 
+  function getAppModelMapCached() {
+    return jvsStorage.getCached(STORAGE_KEYS.APP_MODE_MAP, {});
+  }
+
   /**
    * 采集当前模式：读 DOM 模式项，值变才写入目录（显式的写入口）
    * @returns {string} 模式名，无 .system-list 时空串
@@ -806,7 +851,7 @@
       return '';
     }
 
-    return getAppModelMap()[jvsAppId];
+    return getAppModelMapCached()[jvsAppId];
   }
 
   /** 当前模式唯一入口：历史目录优先，未命中走 DOM 采集 */
@@ -1247,9 +1292,13 @@
     const formComponents = document.querySelectorAll('.formitem2');
     for (const component of formComponents) {
       if (component.parentElement?.getAttribute('draggable')) {
-        component.classList.add('active-formitem2');
+        if (!component.classList.contains('active-formitem2')) {
+          component.classList.add('active-formitem2');
+        }
       } else if (component.getAttribute('draggable')) {
-        component.classList.add('active-formitem2-handle');
+        if (!component.classList.contains('active-formitem2-handle')) {
+          component.classList.add('active-formitem2-handle');
+        }
       }
     }
   }
@@ -1919,6 +1968,8 @@
   // 卡片随列表重建自动失效（键是节点本身）；应用改名而节点复用时读到旧名——
   // 名单里存的也是旧名，星标语义不变
   const cardTextCache = new WeakMap();
+  let lastMarkedAppsList = null;
+  let lastMarkedAppsSet = new Set();
 
   function highlightApps() {
     const starClass = 'ze-star-btn';
@@ -1932,8 +1983,17 @@
       return jvsStorage.get(STORAGE_KEYS.HIGHLIGHT_APPS, []);
     }
 
+    function getMarkedAppsSet() {
+      const list = jvsStorage.getCached(STORAGE_KEYS.HIGHLIGHT_APPS, []);
+      if (list !== lastMarkedAppsList) {
+        lastMarkedAppsList = list;
+        lastMarkedAppsSet = new Set(Array.isArray(list) ? list : []);
+      }
+      return lastMarkedAppsSet;
+    }
+
     function handle(nodes) {
-      const markedApps = getMarkedApps();
+      const markedSet = getMarkedAppsSet();
       // 如果在标记列表中，就点亮星标
       nodes.forEach((n) => {
         const star = n.querySelector(`.${starClass}`);
@@ -1941,9 +2001,14 @@
           return;
         }
 
-        const marked = markedApps.includes(getNodeText(n));
-        star.classList.toggle(markedClass, marked);
-        star.setAttribute('aria-pressed', String(marked));
+        const marked = markedSet.has(getNodeText(n));
+        if (star.classList.contains(markedClass) !== marked) {
+          star.classList.toggle(markedClass, marked);
+        }
+        const nextPressed = String(marked);
+        if (star.getAttribute('aria-pressed') !== nextPressed) {
+          star.setAttribute('aria-pressed', nextPressed);
+        }
       });
     }
 
@@ -2019,13 +2084,15 @@
     const bodyClass = 'ze-star-filter-on';
 
     function isFilterOn() {
-      return jvsStorage.get(STORAGE_KEYS.STARRED_FILTER, false);
+      return jvsStorage.getCached(STORAGE_KEYS.STARRED_FILTER, false);
     }
 
     function syncFilterState(btn = document.querySelector('.' + btnClass)) {
       const on = isFilterOn();
-      document.body.classList.toggle(bodyClass, on);
-      if (btn) {
+      if (document.body.classList.contains(bodyClass) !== on) {
+        document.body.classList.toggle(bodyClass, on);
+      }
+      if (btn && btn.getAttribute('aria-pressed') !== String(on)) {
         btn.setAttribute('aria-pressed', on);
       }
     }
@@ -2091,15 +2158,25 @@
     const bodyClass = 'ze-appcenter-side-collapsed';
 
     function isCollapsed() {
-      return jvsStorage.get(STORAGE_KEYS.APPCENTER_SIDEBAR, false);
+      return jvsStorage.getCached(STORAGE_KEYS.APPCENTER_SIDEBAR, false);
     }
 
     function sync() {
       const collapsed = isCollapsed();
-      document.body.classList.toggle(bodyClass, collapsed);
-      btn.innerText = collapsed ? '»' : '«';
-      btn.setAttribute('aria-pressed', collapsed);
-      btn.style.left = (collapsed ? 6 : sidebar.getBoundingClientRect().right - 16) + 'px';
+      if (document.body.classList.contains(bodyClass) !== collapsed) {
+        document.body.classList.toggle(bodyClass, collapsed);
+      }
+      const nextText = collapsed ? '»' : '«';
+      if (btn.innerText !== nextText) {
+        btn.innerText = nextText;
+      }
+      if (btn.getAttribute('aria-pressed') !== String(collapsed)) {
+        btn.setAttribute('aria-pressed', collapsed);
+      }
+      const nextLeft = (collapsed ? 6 : sidebar.getBoundingClientRect().right - 16) + 'px';
+      if (btn.style.left !== nextLeft) {
+        btn.style.left = nextLeft;
+      }
     }
 
     const sidebar = document.querySelector('.sidebar-col');
@@ -2127,6 +2204,17 @@
     });
 
     sync();
+  }
+
+  function keepSidebarToggleInView() {
+    const sidebar = document.querySelector('.sidebar-col');
+    const btn = document.querySelector('.ze-side-toggle-btn');
+    if (!sidebar || !btn) return;
+    if (jvsStorage.getCached(STORAGE_KEYS.APPCENTER_SIDEBAR, false)) return;
+    const nextLeft = sidebar.getBoundingClientRect().right - 16 + 'px';
+    if (btn.style.left !== nextLeft) {
+      btn.style.left = nextLeft;
+    }
   }
 
   /**
@@ -2285,6 +2373,23 @@
     }
   }
 
+  let canvasPointerListenersBound = false;
+
+  function captureActiveCanvasOffset() {
+    if (!canvasScrollState.seen) return;
+    const current = getButterflyCanvas();
+    if (!current || current.canvas !== canvasScrollState.seen) return;
+    canvasScrollState.identity = getCanvasIdentity();
+    canvasScrollState.offset = current.canvas.getOffset();
+  }
+
+  function ensureCanvasPointerListeners() {
+    if (canvasPointerListenersBound) return;
+    canvasPointerListenersBound = true;
+    window.addEventListener('mouseup', captureActiveCanvasOffset, { passive: true });
+    window.addEventListener('pointerup', captureActiveCanvasOffset, { passive: true });
+  }
+
   /**
    * 给逻辑设计的画布挂滚轮平移（wheel → Butterfly canvas.move）
    * 全走画布 API：坐标系服务同步（不与左键拖拽冲突），小地图视口框由站点原生联动；
@@ -2300,6 +2405,7 @@
       syncHostOffsetXY(vueComp, restore);
     }
     canvasScrollState.seen = canvas;
+    ensureCanvasPointerListeners();
     if (Utils.isMarked(container, 'data-11ze-canvas-scroll')) {
       return;
     }
@@ -2313,6 +2419,8 @@
         const next = [offset[0] - deltaX, offset[1] - deltaY];
         canvas.move(next);
         syncHostOffsetXY(vueComp, next);
+        canvasScrollState.identity = getCanvasIdentity();
+        canvasScrollState.offset = next;
       },
       { passive: false }
     );
@@ -2840,7 +2948,10 @@ const JVS_STYLES = `
   `;
 
   GM_addStyle(JVS_STYLES + buildModeColorCss());
-  window.addEventListener('resize', keepLogButtonInView);
+  window.addEventListener('resize', () => {
+    keepLogButtonInView();
+    keepSidebarToggleInView();
+  });
 
   // ==================== 调度启动 ====================
   const operations = [
@@ -2877,10 +2988,114 @@ const JVS_STYLES = `
     console.error(error);
   }
 
-  setInterval(
-    createOperationRunner(operations, reportOperationError),
-    CONFIG.TIMER_INTERVAL,
-  );
+  const runOperations = createOperationRunner(operations, reportOperationError);
+  const observeRoot = document.body || document.documentElement;
+
+  if (typeof MutationObserver === 'function' && observeRoot) {
+    const MAX_IDLE_RETRIES = 8;
+    let tickScheduled = false;
+    let pendingWhileHidden = false;
+    let retryTimer = null;
+    let retryCount = 0;
+    const observer = new MutationObserver(onExternalEvent);
+
+    function flushTick(fromRetry) {
+      tickScheduled = false;
+      if (document.hidden) {
+        pendingWhileHidden = true;
+        return;
+      }
+      try {
+        runOperations();
+      } finally {
+        observer.takeRecords?.();
+      }
+      if (!runOperations.hasPendingFailures()) {
+        if (retryTimer !== null) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+        retryCount = 0;
+        return;
+      }
+      if (fromRetry) {
+        retryCount += 1;
+      }
+      const waitTicks = runOperations.getNextRetryTicks();
+      if (retryTimer === null && waitTicks > 0 && retryCount < MAX_IDLE_RETRIES) {
+        const delay = CONFIG.TIMER_INTERVAL * waitTicks;
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          runOperations.advanceTicks(waitTicks - 1);
+          flushTick(true);
+        }, delay);
+      }
+    }
+
+    function scheduleTick() {
+      if (document.hidden) {
+        pendingWhileHidden = true;
+        return;
+      }
+      if (tickScheduled) return;
+      tickScheduled = true;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => flushTick(false));
+      } else {
+        setTimeout(() => flushTick(false), 16);
+      }
+    }
+
+    function onExternalEvent() {
+      retryCount = 0;
+      scheduleTick();
+    }
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden && pendingWhileHidden) {
+        pendingWhileHidden = false;
+        onExternalEvent();
+      }
+    };
+
+    const handleStorage = (event) => {
+      if (!event?.key) {
+        storageRawCache.clear();
+      } else {
+        storageRawCache.delete(event.key);
+      }
+      onExternalEvent();
+    };
+
+    if (document.hidden) {
+      pendingWhileHidden = true;
+    } else {
+      flushTick(false);
+    }
+
+    // 刻意排除 style 属性，避免画布 60fps 拖拽平移触发风暴
+    observer.observe(observeRoot, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'aria-describedby', 'title', 'draggable'],
+    });
+    window.addEventListener('hashchange', onExternalEvent);
+    window.addEventListener('popstate', onExternalEvent);
+    window.navigation?.addEventListener?.('currententrychange', onExternalEvent);
+    window.addEventListener('storage', handleStorage);
+    document.addEventListener?.('visibilitychange', handleVisibilityChange);
+    window.addEventListener('beforeunload', () => {
+      observer.disconnect();
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    });
+  } else {
+    setInterval(runOperations, CONFIG.TIMER_INTERVAL);
+  }
 
   // 测试钩子：浏览器中 __JVS_TEST__ 不存在，此分支永不执行
   if (window.__JVS_TEST__) {

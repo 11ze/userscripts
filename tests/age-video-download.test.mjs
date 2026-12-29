@@ -167,3 +167,224 @@ test('播放按钮样式：30px 深色图标钮，含 hover/焦点/禁用态，�
   assert.match(css, /:focus-visible/);
   assert.match(css, /:disabled/);
 });
+
+test('事件驱动模式：零 setInterval，DOM 出现按钮节点后注入并断开观察器与监听', async () => {
+  let intervalCalls = 0;
+  let ready = false;
+  const observers = [];
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const removedWin = [];
+  const removedDoc = [];
+  const styles = [];
+  const title = { textContent: '测试视频', appendChild(button) { this.button = button; } };
+
+  class FakeMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.disconnected = false;
+      observers.push(this);
+    }
+    observe() {}
+    disconnect() { this.disconnected = true; }
+  }
+
+  const document = {
+    title: '',
+    hidden: false,
+    head: { appendChild(style) { styles.push(style); } },
+    body: {},
+    getElementById(id) { return styles.find((style) => style.id === id) ?? null; },
+    querySelector(selector) {
+      if (!ready) return null;
+      if (selector === 'div.body_content_wrapper h5') return title;
+      if (selector === '#iframeForVideo') return { src: 'https://video.example.com/movie.mp4' };
+      return null;
+    },
+    createElement(tag) {
+      const attrs = {};
+      return {
+        tagName: tag.toUpperCase(),
+        id: '',
+        disabled: false,
+        className: '',
+        type: '',
+        textContent: '',
+        innerHTML: '',
+        setAttribute(name, value) { attrs[name] = String(value); },
+        getAttribute: (name) => attrs[name] ?? null,
+      };
+    },
+    addEventListener(type, fn) { docListeners.set(type, fn); },
+    removeEventListener(type, fn) { removedDoc.push({ type, fn }); },
+  };
+  const sandbox = {
+    console: { error() {} },
+    document,
+    navigator: { clipboard: { readText: async () => '测试视频', writeText: async () => {} } },
+    MutationObserver: FakeMutationObserver,
+    queueMicrotask: (fn) => fn(),
+    setInterval() { intervalCalls++; return 1; },
+    clearInterval() {},
+    addEventListener(type, fn) { winListeners.set(type, fn); },
+    removeEventListener(type, fn) { removedWin.push({ type, fn }); },
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(source, sandbox, { filename: 'age-video-download.user.js' });
+  await new Promise(setImmediate);
+
+  assert.equal(intervalCalls, 0, '支持 MutationObserver 时不应使用 setInterval');
+  assert.equal(observers.length, 1);
+  assert.equal(observers[0].disconnected, false);
+  assert.equal(title.button, undefined);
+
+  ready = true;
+  observers[0].cb();
+  await new Promise(setImmediate);
+
+  assert.ok(title.button, 'DOM 出现后应立即注入按钮');
+  assert.equal(observers[0].disconnected, true, '注入后应断开观察器');
+  assert.ok(removedWin.some((item) => item.type === 'focus'));
+  assert.ok(removedDoc.some((item) => item.type === 'visibilitychange'));
+});
+
+test('事件驱动模式：剪贴板拒绝后通过 focus 事件重试并下载后清理监听', async () => {
+  let allowed = false;
+  let intervalCalls = 0;
+  const downloads = [];
+  const observers = [];
+  const winListeners = new Map();
+  const removedWin = [];
+  const removedDoc = [];
+
+  class FakeMutationObserver {
+    constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
+    observe() {}
+    disconnect() { this.disconnected = true; }
+  }
+
+  const document = {
+    title: '',
+    hidden: false,
+    head: { appendChild() {} },
+    body: {},
+    getElementById: () => null,
+    querySelector(selector) {
+      if (selector === 'video') return { src: 'https://video.example.com/movie.mp4' };
+      return null;
+    },
+    createElement(tag) {
+      return {
+        tagName: tag.toUpperCase(),
+        click() { downloads.push({ href: this.href, download: this.download }); },
+      };
+    },
+    addEventListener() {},
+    removeEventListener(type, fn) { removedDoc.push({ type, fn }); },
+  };
+  const sandbox = {
+    console: { error() {} },
+    document,
+    navigator: {
+      clipboard: {
+        async readText() {
+          if (!allowed) throw new Error('NotAllowedError');
+          return '事件驱动视频';
+        },
+      },
+    },
+    MutationObserver: FakeMutationObserver,
+    queueMicrotask: (fn) => fn(),
+    setInterval() { intervalCalls++; return 1; },
+    clearInterval() {},
+    addEventListener(type, fn) { winListeners.set(type, fn); },
+    removeEventListener(type, fn) { removedWin.push({ type, fn }); },
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(source, sandbox, { filename: 'age-video-download.user.js' });
+  await new Promise(setImmediate);
+
+  assert.equal(intervalCalls, 0);
+  assert.equal(downloads.length, 0);
+  assert.equal(observers[0].disconnected, false);
+
+  allowed = true;
+  winListeners.get('focus')();
+  await new Promise(setImmediate);
+
+  assert.deepEqual(downloads, [{ href: 'https://video.example.com/movie.mp4', download: '事件驱动视频' }]);
+  assert.equal(observers[0].disconnected, true);
+  assert.ok(removedWin.some((item) => item.type === 'focus'));
+  assert.ok(removedDoc.some((item) => item.type === 'visibilitychange'));
+});
+
+test('事件驱动模式：观察 src 属性，iframe 初始空 src 异步赋值后立即注入并断开观察器', async () => {
+  const iframe = { src: '' };
+  const title = { textContent: '测试视频', appendChild(button) { this.button = button; } };
+  const observers = [];
+
+  class FakeMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.disconnected = false;
+      this.options = null;
+      observers.push(this);
+    }
+    observe(_target, options) { this.options = options; }
+    disconnect() { this.disconnected = true; }
+  }
+
+  const document = {
+    title: '',
+    hidden: false,
+    head: { appendChild() {} },
+    body: {},
+    getElementById: () => null,
+    querySelector(selector) {
+      if (selector === 'div.body_content_wrapper h5') return title;
+      if (selector === '#iframeForVideo') return iframe;
+      return null;
+    },
+    createElement(tag) {
+      const attrs = {};
+      return {
+        tagName: tag.toUpperCase(),
+        id: '',
+        disabled: false,
+        className: '',
+        type: '',
+        textContent: '',
+        innerHTML: '',
+        setAttribute(name, value) { attrs[name] = String(value); },
+        getAttribute: (name) => attrs[name] ?? null,
+      };
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const sandbox = {
+    console: { error() {} },
+    document,
+    navigator: { clipboard: { readText: async () => 'x', writeText: async () => {} } },
+    MutationObserver: FakeMutationObserver,
+    queueMicrotask: (fn) => fn(),
+    setInterval() { assert.fail('不应启动 setInterval'); },
+    clearInterval() {},
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(source, sandbox, { filename: 'age-video-download.user.js' });
+  await new Promise(setImmediate);
+
+  assert.equal(observers[0].options?.attributes, true, '观察器必须监听属性变化');
+  assert.deepEqual([...observers[0].options.attributeFilter], ['src'], '观察器必须限定监听 src 属性');
+  assert.equal(title.button, undefined);
+
+  iframe.src = 'https://video.example.com/late.mp4';
+  observers[0].cb([{ type: 'attributes', attributeName: 'src', target: iframe }]);
+  await new Promise(setImmediate);
+
+  assert.ok(title.button, 'iframe.src 异步赋值后应立即注入播放按钮');
+  assert.equal(observers[0].disconnected, true, '注入完成后应断开观察器');
+});

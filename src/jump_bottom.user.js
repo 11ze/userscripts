@@ -3,7 +3,7 @@
 // @namespace       https://github.com/11ze
 // @author          11ze
 // @description     2026-11-25 修复页面含跨域 mainFrame 时回顶和回底按钮失效
-// @version         0.0.19
+// @version         0.0.20
 // @icon            data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgBAMAAACBVGfHAAAALVBMVEUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD////BHg4sAAAADXRSTlMAK1RVW1x3f4CI+vv8UJ/ShgAAAAFiS0dEDm+9ME8AAABqSURBVCjPY2CgHuCYgCbQexNNwe29DagKjmijKOG448C0dwKKAgYGZCVABQwMyErYjoBIrQKEEgEQwchAb4BuLQfYYdpILoU4HcmluSDPXUcyg+1OADOyAqCSo9bX8QchQ+519GhooKK3APJHHdKCOOK5AAAAAElFTkSuQmCC
 // @match           *
 // @include         *
@@ -107,6 +107,14 @@
     return iframe?.contentDocument?.getElementById('qqmail_mailcontainer');
   }
 
+  function containsNestedHtml(e) {
+    if (typeof e.getElementsByTagName === 'function') {
+      return e.getElementsByTagName('html').length > 0;
+    }
+    const html = e.innerHTML;
+    return typeof html === 'string' && html.includes('<html');
+  }
+
   function runScrollableElements(isTop) {
     // 只检查常见的滚动容器,避免选择所有元素
     const scrollableSelectors = [
@@ -117,28 +125,27 @@
       '[role="main"]',
       '.content',
       '.container',
-      '.scrollable',
       'article',
       'section',
-      '.list',
       '.table',
       '[class*="list"]',
     ];
     const elements = document.querySelectorAll(scrollableSelectors.join(','));
+    const targets = [];
 
     for (const e of elements) {
       if (
-        e.scrollHeight > e.clientHeight &&
         e.scrollHeight > 300 &&
+        e.scrollHeight > e.clientHeight &&
         e.scrollWidth > 300 &&
-        !e.innerHTML.includes('<html')
+        !containsNestedHtml(e)
       ) {
-        if (isTop) {
-          e.scrollTo(0, 0);
-        } else {
-          e.scrollTo(0, e.scrollHeight);
-        }
+        targets.push(isTop ? [e, 0] : [e, e.scrollHeight]);
       }
+    }
+
+    for (const [e, top] of targets) {
+      e.scrollTo(0, top);
     }
   }
 })();

@@ -4214,3 +4214,86 @@ test('子帧纯视频保护：铺满视口的 video 播放器子帧不应用改�
   assert.equal(articleFrame.__styleElements.length, 1, '长文含视频子帧应正常应用改色');
   assert.equal(articleFrame.__observers.length, 1, '长文含视频子帧应启动观察器');
 });
+
+test('性能契约：禁用态启动零 LUT 幂运算与零 Map 预分配', () => {
+  let mapConstructs = 0;
+  const OrigMap = Map;
+  const source = fs.readFileSync(path.join(currentDir, '../src/color_mode_switch.user.js'), 'utf8');
+  let lutAllocated = 0;
+  class TrackedFloat32Array extends Float32Array {
+    constructor(arg) {
+      if (arg === 4097) lutAllocated++;
+      super(arg);
+    }
+  }
+  const origSet = Map.prototype.set;
+  class TrackedMap extends OrigMap {
+    constructor(...args) {
+      mapConstructs++;
+      super(...args);
+    }
+    set(...args) { return origSet.apply(this, args); }
+  }
+  const fakeSandbox = {
+    console: { log() {}, warn() {}, error() {} },
+    localStorage: createStorageStub(),
+    document: {
+      readyState: 'interactive',
+      hidden: false,
+      documentElement: createElementStub('html'),
+      head: createElementStub('head'),
+      body: createElementStub('body'),
+      styleSheets: [],
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: (tag) => createElementStub(tag),
+      createElementNS: (_, tag) => createElementStub(tag),
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    GM_addStyle() {},
+    GM_registerMenuCommand() {},
+    getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(0, 0, 0)' }),
+    addEventListener() {},
+    removeEventListener() {},
+    Map: TrackedMap,
+    Float32Array: TrackedFloat32Array,
+    Float64Array,
+    __COLOR_MODE_SWITCH_TEST__: {},
+  };
+  fakeSandbox.window = fakeSandbox;
+  fakeSandbox.top = fakeSandbox;
+  fakeSandbox.self = fakeSandbox;
+  fakeSandbox.parent = fakeSandbox;
+  vm.createContext(fakeSandbox);
+  vm.runInContext(source, fakeSandbox, { filename: 'color_mode_switch.user.js' });
+
+  // 确认禁用态启动时未分配 4097 项 LUT；首次调用 transformColor 时才惰性分配
+  const beforeTransformMaps = mapConstructs;
+  assert.equal(lutAllocated, 0, '禁用态启动时不得提前分配 4097 项 LUT');
+  const hooks = fakeSandbox.__COLOR_MODE_SWITCH_TEST__.hooks;
+  hooks.transformColor([255, 255, 255], 1, 'bg', 'dark');
+  assert.ok(mapConstructs > beforeTransformMaps, 'RingCache Map 应在首次使用色彩引擎时才惰性分配');
+  assert.equal(lutAllocated, 1, '首次色彩变换时应惰性分配 4097 项 LUT');
+});
+
+test('性能契约：未打标元素不触发 fallback hasAttribute，fg 缓存命中跳过颜色解析', () => {
+  const items = [];
+  const fallbackAttrChecks = { count: 0 };
+  for (let i = 0; i < 10; i++) {
+    const el = createElementStub('p');
+    el.__backgroundColor = 'rgba(0, 0, 0, 0)';
+    el.__color = 'rgb(20, 24, 28)';
+    const origHas = el.hasAttribute.bind(el);
+    el.hasAttribute = (attr) => {
+      if (attr.startsWith('data-11ze-fallback-')) fallbackAttrChecks.count++;
+      return origHas(attr);
+    };
+    items.push(el);
+  }
+  const sandbox = loadScriptSandbox({ media: items });
+  sandbox.document.body.__backgroundColor = 'rgb(255, 255, 255)';
+  sandbox.__menuCommands['切换']();
+  assert.equal(fallbackAttrChecks.count, 0, `未打标元素不应调用 hasAttribute('data-11ze-fallback-*')，实际 ${fallbackAttrChecks.count}`);
+});

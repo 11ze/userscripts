@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         查看网址
 // @namespace    https://github.com/11ze
-// @version      0.6.2
+// @version      0.6.3
 // @description  2026-12-09 弹窗视觉重做：玻璃面板、轻遮罩、分段地址条、嵌套子卡与拐弯说明、空态操作、深浅色统一；2026-12-03 修复 Trusted Types 页面 innerHTML 被拦导致弹窗打不开（图标改 SVG 命名空间节点构建）；2026-12-02 弹窗重设计：顶部居中面板、逐行编辑与未保存状态、多段嵌套树、深色模式、复制完整地址与新图标；2026-11-20 弹窗补 role=dialog、Esc 关闭、焦点入钮与归还；2026-11-11 按 URL 编码层级解析与重建参数，保留嵌套路由编辑，避免编码分隔符与加号改变原义
 // @author       11ze
 // @license      MIT
@@ -20,58 +20,71 @@
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
-  // 图标按 [标签, 属性] 描述，createIcon 用 createElementNS 逐节点构建：
-  // 脚本 match 所有站点，部分宿主页启用 require-trusted-types-for 'script'，
-  // 拼字符串写 innerHTML 会被拦截，整个弹窗都建不出来
-  const ICONS = {
-    link: [
-      ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }],
-      ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }],
-    ],
-    chevron: [['path', { d: 'm6 9 6 6 6-6' }]],
-    copy: [
-      ['rect', { x: '9', y: '9', width: '11', height: '11', rx: '2' }],
-      ['path', { d: 'M5 15V5a2 2 0 0 1 2-2h10' }],
-    ],
-    close: [['path', { d: 'M18 6 6 18M6 6l12 12' }]],
-    corner: [
-      ['path', { d: 'M4 4v7a4 4 0 0 0 4 4h12' }],
-      ['path', { d: 'm16 11 4 4-4 4' }],
-    ],
-    pencil: [
-      ['path', { d: 'M12 20h9' }],
-      ['path', { d: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z' }],
-    ],
-    check: [['path', { d: 'M20 6 9 17l-5-5' }]],
-    undo: [
-      ['path', { d: 'M9 14 4 9l5-5' }],
-      ['path', { d: 'M4 9h10a6 6 0 0 1 6 6v1' }],
-    ],
-    arrow: [
-      ['path', { d: 'M7 17 17 7' }],
-      ['path', { d: 'M7 7h10v10' }],
-    ],
-    unlink: [
-      ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }],
-      ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }],
-      ['line', { x1: '4', y1: '4', x2: '20', y2: '20' }],
-    ],
-  };
+  let ICONS = null;
+  let STYLES = null;
+  let styleInjected = false;
 
-  // ==================== 样式 ====================
-  const FOOTER_BTN_STYLE = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '5px',
-    height: '32px',
-    padding: '0 12px',
-    borderRadius: '8px',
-    fontSize: '11.5px',
-    fontWeight: '620',
-    cursor: 'pointer',
-  };
+  function ensureUiResources() {
+    if (styleInjected) return;
+    ICONS = buildIcons();
+    STYLES = buildStyles();
+    styleInjected = true;
+    GM_addStyle(getViewerCss());
+  }
 
-  const STYLES = {
+  function buildIcons() {
+    // 图标按 [标签, 属性] 描述，createIcon 用 createElementNS 逐节点构建：
+    // 脚本 match 所有站点，部分宿主页启用 require-trusted-types-for 'script'，
+    // 拼字符串写 innerHTML 会被拦截，整个弹窗都建不出来
+    return {
+      link: [
+        ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }],
+        ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }],
+      ],
+      chevron: [['path', { d: 'm6 9 6 6 6-6' }]],
+      copy: [
+        ['rect', { x: '9', y: '9', width: '11', height: '11', rx: '2' }],
+        ['path', { d: 'M5 15V5a2 2 0 0 1 2-2h10' }],
+      ],
+      close: [['path', { d: 'M18 6 6 18M6 6l12 12' }]],
+      corner: [
+        ['path', { d: 'M4 4v7a4 4 0 0 0 4 4h12' }],
+        ['path', { d: 'm16 11 4 4-4 4' }],
+      ],
+      pencil: [
+        ['path', { d: 'M12 20h9' }],
+        ['path', { d: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z' }],
+      ],
+      check: [['path', { d: 'M20 6 9 17l-5-5' }]],
+      undo: [
+        ['path', { d: 'M9 14 4 9l5-5' }],
+        ['path', { d: 'M4 9h10a6 6 0 0 1 6 6v1' }],
+      ],
+      arrow: [
+        ['path', { d: 'M7 17 17 7' }],
+        ['path', { d: 'M7 7h10v10' }],
+      ],
+      unlink: [
+        ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }],
+        ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }],
+        ['line', { x1: '4', y1: '4', x2: '20', y2: '20' }],
+      ],
+    };
+  }
+
+  function buildStyles() {
+    const FOOTER_BTN_STYLE = {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '5px',
+      height: '32px',
+      padding: '0 12px',
+      borderRadius: '8px',
+      fontSize: '11.5px',
+      fontWeight: '620',
+      cursor: 'pointer',
+    };
+    return {
     popup: {
       position: 'fixed',
       top: 'max(16px, 9vh)',
@@ -432,9 +445,11 @@
       zIndex: '1',
     },
     toastError: { background: 'var(--pv-error)', color: '#fff', borderColor: 'var(--pv-error)' },
-  };
+    };
+  }
 
-  GM_addStyle(`
+  function getViewerCss() {
+    return `
     .pv-root {
       --pv-surface: rgba(255, 255, 255, 0.94);
       --pv-backdrop: blur(30px) saturate(150%);
@@ -788,7 +803,8 @@
         animation: none;
       }
     }
-  `);
+  `;
+  }
 
 
   // ==================== 工具函数 ====================
@@ -1608,6 +1624,7 @@
   }
 
   function openViewer() {
+    ensureUiResources();
     closeViewer();
     previousFocus = document.activeElement;
 
@@ -1663,22 +1680,25 @@
   GM_registerMenuCommand('查看 (Ctrl + U)', openViewer);
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Tab' && activePopup && !activePopup.contains(document.activeElement)) {
+    if (!activePopup) {
+      if (e.ctrlKey && e.key === 'u') {
+        e.preventDefault();
+        openViewer();
+      }
+      return;
+    }
+    if (e.key === 'Tab' && !activePopup.contains(document.activeElement)) {
       trapTab(e);
       return;
     }
-    if (e.key === 'Escape' && activePopup) {
+    if (e.key === 'Escape') {
       e.preventDefault();
       closeViewer();
       return;
     }
     if (e.ctrlKey && e.key === 'u') {
       e.preventDefault();
-      if (activePopup) {
-        closeViewer();
-      } else {
-        openViewer();
-      }
+      closeViewer();
     }
   });
 })();

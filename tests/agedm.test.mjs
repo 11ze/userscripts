@@ -333,10 +333,16 @@ function loadScript({
     MutationObserver: class {
       constructor(callback) {
         this.callback = callback;
+        this.takeRecordsCalls = 0;
+        sandbox.__lastObserver = this;
       }
       observe(target) {
         observed.push(target);
         observerCallbacks.push(this.callback);
+      }
+      takeRecords() {
+        this.takeRecordsCalls++;
+        return [];
       }
     },
     GM_getValue: (key, fallback) => (gmStore.has(key) ? gmStore.get(key) : fallback),
@@ -490,6 +496,22 @@ test('update 页：页面突变 → observer 回调重扫，新增屏蔽卡片�
   observerCallbacks[0]();
   assert.equal(late.col.style.display, 'none', '突变后重扫隐藏新增卡片');
   assert.ok(late.card.querySelector('.agedm-11ze-block-btn'), '新增卡片补上屏蔽按钮');
+});
+
+test('update 页：初始化与突变扫描后调用 takeRecords 抑制自触发', () => {
+  const existing = makeCard('动漫A');
+  const late = makeCard('动漫B');
+  const { sandbox, observerCallbacks } = loadScript({
+    cards: [existing],
+    initialStore: { agedmBlockedNames: { list: ['动漫B'], at: 1 } },
+  });
+  assert.equal(sandbox.__lastObserver.takeRecordsCalls, 1, '初始化扫描后应调用 takeRecords');
+
+  sandbox.document.body.appendChild(late.col);
+  observerCallbacks[0]();
+  assert.equal(sandbox.__lastObserver.takeRecordsCalls, 2, '突变扫描后应调用 takeRecords');
+  assert.equal(late.col.style.display, 'none', '新增屏蔽卡片应被隐藏');
+  assert.ok(late.card.querySelector('.agedm-11ze-block-btn'), '新增卡片应补上屏蔽按钮');
 });
 
 test('门控：非 agedm 域名直接 return，零副作用', () => {

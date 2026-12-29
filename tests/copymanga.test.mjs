@@ -204,6 +204,8 @@ function loadScript(options = {}) {
   const styles = [];
   const timers = [];
   const observerRecords = [];
+  const windowListeners = {};
+  const navListeners = {};
 
   const doc = options.doc ?? createDoc();
   if (typeof options.cookie === 'string') doc.cookie = options.cookie;
@@ -308,17 +310,28 @@ function loadScript(options = {}) {
       return id;
     },
     clearTimeout() {},
-    addEventListener() {},
+    addEventListener(type, fn) {
+      (windowListeners[type] ??= []).push(fn);
+    },
+    navigation: {
+      addEventListener(type, fn) {
+        (navListeners[type] ??= []).push(fn);
+      },
+    },
     fetch: options.fetch ?? (() => Promise.reject(new Error('unexpected fetch'))),
     location,
     document: doc,
     localStorage: {
-      getItem: (k) => (lsData.has(k) ? lsData.get(k) : null),
+      getItem: (k) => {
+        options.onLsGet?.(k);
+        return lsData.has(k) ? lsData.get(k) : null;
+      },
       setItem: (k, v) => {
         lsWrites.push([k, v]);
         lsData.set(k, String(v));
       },
     },
+    ...(options.json ? { JSON: options.json } : {}),
     GM_addStyle(css) { styles.push(String(css)); },
     GM_getValue: options.GM_getValue ?? ((k, def) => (gmData.has(k) ? gmData.get(k) : def)),
     GM_setValue: options.GM_setValue ?? ((k, v) => {
@@ -343,6 +356,8 @@ function loadScript(options = {}) {
     styles,
     timers,
     observerRecords,
+    windowListeners,
+    navListeners,
     getMicrotaskTicks: () => microtaskTicks,
     getLoopError: () => loopError,
     cleanupObserver() {
@@ -1255,4 +1270,207 @@ test('STYLE_CSS：右下角折页角标，章节链接换行避让，无角标�
   assert.doesNotMatch(css, /data-state/);
   assert.doesNotMatch(css, /#fff1f2/);
   assert.doesNotMatch(css, /copymanga-11ze-read/);
+});
+
+test('性能契约：存储未变时连续 syncPage 只 JSON.parse 一次，且外部变化仍立即生效', () => {
+  let parseCalls = 0;
+  const origParse = JSON.parse;
+  const doc = createDoc();
+  const shujia = makeEl('div', ['shujialiulan']);
+  const list = makeEl('div', ['man_']);
+  const card = makeEl('section');
+  card.appendChild(makeEl('a', [], { href: '/comic/comicA/chapter/c1' }));
+  list.appendChild(card);
+  shujia.appendChild(list);
+  doc.body.appendChild(shujia);
+
+  const { hooks, lsData } = loadScript({
+    doc,
+    gmInit: { [GM_KEY]: { comicA: { chapterId: 'c1', at: 100 } } },
+    lsInit: { [MIRROR_KEY]: JSON.stringify({ comicA: { chapterId: 'c1', at: 100 } }) },
+    json: {
+      parse: (...args) => { parseCalls++; return origParse(...args); },
+      stringify: JSON.stringify,
+    },
+  });
+
+  assert.equal(parseCalls, 1, '初始化只应解析一次 localStorage');
+  hooks.syncPage();
+  hooks.syncPage();
+  hooks.syncPage();
+  assert.equal(parseCalls, 1, '存储未变时连续 syncPage 不应重复 JSON.parse');
+
+  lsData.set(MIRROR_KEY, JSON.stringify({ comicA: { chapterId: 'c2', at: 200 } }));
+  hooks.syncPage();
+  assert.equal(parseCalls, 2, '外部修改镜像后应重新解析');
+  assert.equal(card.classList.contains('copymanga-11ze-unread'), true);
+});
+
+test('性能契约：toast/按钮增删与内部变更均不触发重扫，后台标签页暂停并在恢复可见后补同步', () => {
+  const doc = createDoc();
+  const shujia = makeEl('div', ['shujialiulan']);
+  const action = makeEl('section', ['collectAction']);
+  const list = makeEl('div', ['man_']);
+  const card = makeEl('section');
+  card.appendChild(makeEl('a', [], { href: '/comic/comicA/chapter/c1' }));
+  list.appendChild(card);
+  shujia.appendChild(action);
+  shujia.appendChild(list);
+  doc.body.appendChild(shujia);
+  const toast = makeEl('div', ['copymanga-11ze-toast']);
+  doc.body.appendChild(toast);
+
+  let lsReads = 0;
+  const { observerRecords } = loadScript({
+    doc,
+    onLsGet: () => { lsReads++; },
+  });
+
+  const afterInitReads = lsReads;
+  observerRecords[0].cb([{ type: 'childList', target: toast, addedNodes: [], removedNodes: [] }]);
+  assert.equal(lsReads, afterInitReads, 'toast 内部变更不应触发 syncPage');
+
+  const btn = action.querySelector('.copymanga-11ze-mark-all');
+  observerRecords[0].cb([{ type: 'childList', target: btn, addedNodes: [], removedNodes: [] }]);
+  assert.equal(lsReads, afterInitReads, '全部已读按钮内部变更不应触发 syncPage');
+
+  observerRecords[0].cb([{ type: 'childList', target: doc.body, addedNodes: [toast], removedNodes: [] }]);
+  assert.equal(lsReads, afterInitReads, '向 body 插入自身 toast 不应触发 syncPage');
+
+  observerRecords[0].cb([{ type: 'childList', target: doc.body, addedNodes: [], removedNodes: [toast] }]);
+  assert.equal(lsReads, afterInitReads, '从 body 移除自身 toast 不应触发 syncPage');
+
+  observerRecords[0].cb([{ type: 'childList', target: action, addedNodes: [btn], removedNodes: [] }]);
+  assert.equal(lsReads, afterInitReads, '向 actionBar 插入自身按钮不应触发 syncPage');
+
+  doc.hidden = true;
+  observerRecords[0].cb([{ type: 'childList', target: list, addedNodes: [makeEl('section')], removedNodes: [] }]);
+  assert.equal(lsReads, afterInitReads, '后台标签页应暂停同步');
+
+  doc.hidden = false;
+  doc.dispatchEvent({ type: 'visibilitychange' });
+  assert.ok(lsReads > afterInitReads, '恢复可见后应补同步');
+});
+
+test('站内 SPA 跳转：非书架页零样式零观察器，跳入书架激活并同步，离开书架断开观察器', () => {
+  const doc = createDoc();
+  const { location, styles, observerRecords, navListeners, windowListeners } = loadScript({
+    doc,
+    pathname: '/web/person/liulan',
+  });
+  assert.equal(styles.length, 0, '非书架页不应注入样式');
+  assert.equal(observerRecords.filter((o) => o.active).length, 0, '非书架页不应挂载观察器');
+
+  const shujia = makeEl('div', ['shujialiulan']);
+  const action = makeEl('section', ['collectAction']);
+  const list = makeEl('div', ['man_']);
+  const card = makeCard('comicA', 'c1');
+  list.appendChild(card);
+  shujia.appendChild(action);
+  shujia.appendChild(list);
+  doc.body.appendChild(shujia);
+
+  location.pathname = '/web/person/shujia';
+  location.href = 'https://www.copy5000.com/web/person/shujia';
+  navListeners.currententrychange[0]();
+
+  assert.equal(styles.length, 1, '跳入书架后应注入样式');
+  assert.equal(observerRecords.filter((o) => o.active).length, 1, '跳入书架后应挂载观察器');
+  assert.ok(action.querySelector('.copymanga-11ze-mark-all'), '跳入书架后应挂载全部标为已读按钮');
+
+  // 离开书架
+  location.pathname = '/web/person/home';
+  location.href = 'https://www.copy5000.com/web/person/home';
+  windowListeners.popstate[0]();
+  assert.equal(observerRecords.filter((o) => o.active).length, 0, '离开书架后应断开观察器');
+});
+
+test('刷新场景：书架页后台刷新切回可见后正常同步', () => {
+  const doc = createDoc();
+  doc.hidden = true;
+  const shujia = makeEl('div', ['shujialiulan']);
+  const action = makeEl('section', ['collectAction']);
+  const list = makeEl('div', ['man_']);
+  const card = makeCard('comicA', 'c1');
+  list.appendChild(card);
+  shujia.appendChild(action);
+  shujia.appendChild(list);
+  doc.body.appendChild(shujia);
+
+  loadScript({ doc });
+  assert.equal(action.querySelector('.copymanga-11ze-mark-all'), null, '隐藏态刷新暂不执行 DOM 注入');
+
+  doc.hidden = false;
+  doc.dispatchEvent({ type: 'visibilitychange' });
+  assert.ok(action.querySelector('.copymanga-11ze-mark-all'), '恢复可见后应完成书架页同步');
+});
+
+test('性能契约：GM_getValue 每次返回克隆新对象时仍命中缓存，外部改动后立即生效', () => {
+  const doc = createDoc();
+  const shujia = makeEl('div', ['shujialiulan']);
+  const action = makeEl('section', ['collectAction']);
+  const list = makeEl('div', ['man_']);
+  const card = makeCard('comicA', 'c1');
+  list.appendChild(card);
+  shujia.appendChild(action);
+  shujia.appendChild(list);
+  doc.body.appendChild(shujia);
+
+  const gmBacking = new Map([[GM_KEY, { comicA: { chapterId: 'c1', at: 100 } }]]);
+  const lsInit = { [MIRROR_KEY]: JSON.stringify({ comicA: { chapterId: 'c1', at: 100 } }) };
+  let parseCalls = 0;
+  const trackedJSON = {
+    parse: (...args) => { parseCalls++; return JSON.parse(...args); },
+    stringify: JSON.stringify,
+  };
+  const { hooks } = loadScript({
+    doc,
+    lsInit,
+    json: trackedJSON,
+    GM_getValue: (k, def) => (gmBacking.has(k) ? structuredClone(gmBacking.get(k)) : def),
+    GM_setValue: (k, v) => { gmBacking.set(k, structuredClone(v)); },
+  });
+  assert.equal(parseCalls, 1, '首次加载解析一次镜像');
+
+  for (let i = 0; i < 20; i++) hooks.syncPage();
+  assert.equal(parseCalls, 1, 'GM_getValue 返回克隆副本时应命中值语义缓存，零额外 JSON.parse');
+
+  // 外部更新 GM 数据应立即失效缓存并同步
+  gmBacking.set(GM_KEY, { comicA: { chapterId: 'c2', at: 200 } });
+  hooks.syncPage();
+  assert.equal(card.classList.contains('copymanga-11ze-unread'), true, 'GM 外部更新后应立即重判未读状态');
+  assert.equal(gmBacking.get(GM_KEY).comicA.chapterId, 'c2');
+});
+
+test('站内 SPA 离开书架页：清理 toast、移除注入按钮与类名并断开观察器', () => {
+  const doc = createDoc();
+  const shujia = makeEl('div', ['shujialiulan']);
+  const action = makeEl('section', ['collectAction']);
+  const list = makeEl('div', ['man_']);
+  const card = makeCard('comicA', 'c1');
+  list.appendChild(card);
+  shujia.appendChild(action);
+  shujia.appendChild(list);
+  doc.body.appendChild(shujia);
+
+  const { location, observerRecords, navListeners } = loadScript({
+    doc,
+    gmInit: { [GM_KEY]: { comicA: { chapterId: 'c0', at: 100 } } },
+  });
+  // 模拟一个残留 toast（如刚点完「全部标为已读」就切页）
+  const toast = makeEl('div', ['copymanga-11ze-toast']);
+  doc.body.appendChild(toast);
+  assert.ok(action.querySelector('.copymanga-11ze-mark-all'));
+  assert.ok(list.classList.contains('copymanga-11ze-list'));
+  assert.ok(card.classList.contains('copymanga-11ze-unread'));
+
+  location.pathname = '/web/person/liulan';
+  location.href = 'https://www.copy5000.com/web/person/liulan';
+  navListeners.currententrychange[0]();
+
+  assert.equal(observerRecords.filter((o) => o.active).length, 0, '离开书架应断开观察器');
+  assert.equal(doc.body.querySelector('.copymanga-11ze-toast'), null, '离开书架应清理残留 toast');
+  assert.equal(action.querySelector('.copymanga-11ze-mark-all'), null, '离开书架应移除全部标为已读按钮');
+  assert.equal(list.classList.contains('copymanga-11ze-list'), false, '离开书架应移除列表类');
+  assert.equal(card.classList.contains('copymanga-11ze-unread'), false, '离开书架应移除未读类');
 });

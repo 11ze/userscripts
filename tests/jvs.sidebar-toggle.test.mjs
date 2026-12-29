@@ -19,14 +19,19 @@ const SIDEBAR_KEY = '__11ze_JVS_APPCENTER_SIDEBAR_COLLAPSED__';
 function loadScriptHooks() {
   const sidebar = makeFakeEl();
   sidebar.className = 'sidebar-col el-col el-col-8';
-  sidebar.getBoundingClientRect = () => ({ right: 213 }); // 展开态按钮 left 按侧边栏右缘校准
+  let sidebarRight = 213;
+  sidebar.getBoundingClientRect = () => ({ right: sidebarRight }); // 展开态按钮 left 按侧边栏右缘校准
   const host = makeContainer('container el-row');
   host.append(sidebar);
   sidebar.parentElement = host;
   const body = makeFakeEl();
   let center = true;
+  const winListeners = {};
 
   const { hooks, store } = loadJvsHooks({
+    addEventListener(type, fn) {
+      (winListeners[type] ??= []).push(fn);
+    },
     document: {
       getElementsByTagName: () => [{ href: 'data:text/css,/*jvs-ui*/' }],
       querySelector: (selector) => {
@@ -49,6 +54,8 @@ function loadScriptHooks() {
     sidebar,
     host,
     body,
+    winListeners,
+    setSidebarRight: (next) => { sidebarRight = next; },
     /** 模拟 SPA 路由切换：离开应用中心后宿主容器随 DOM 销毁 */
     setInCenter: (next) => {
       center = next;
@@ -128,6 +135,18 @@ test('离开应用中心：body class 清理，存储保留', () => {
 
   // 存储状态不动——回到应用中心时仍是收起
   assert.equal(readCollapsed(), true);
+});
+
+test('窗口 resize 后自动校准展开态侧边栏按钮位置', () => {
+  const { hooks, host, winListeners, setSidebarRight } = loadScriptHooks();
+
+  hooks.toggleAppCenterSidebar();
+  const btn = host.querySelector('.ze-side-toggle-btn');
+  assert.equal(btn.style.left, '197px');
+
+  setSidebarRight(280);
+  for (const fn of winListeners.resize || []) fn();
+  assert.equal(btn.style.left, '264px', 'resize 后按钮 left 应跟随侧边栏右缘（280-16）');
 });
 
 test('轮询判重：按钮不重复注入', () => {

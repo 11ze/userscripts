@@ -185,3 +185,26 @@ test('悬停不再由 JS 改透明度：鼠标进出后样式保持空', () => {
   buttons[0].fire('mouseout');
   assert.equal(buttons[0].style.opacity, undefined);
 });
+
+test('性能契约：支持 getElementsByTagName 时零读取 innerHTML 且正确排除嵌套 html', () => {
+  const containerScrolls = [];
+  const makeTrackedEl = (name, hasNestedHtml) => ({
+    scrollHeight: 1200,
+    clientHeight: 400,
+    scrollWidth: 500,
+    get innerHTML() {
+      assert.fail(`${name} 不应读取 innerHTML`);
+    },
+    getElementsByTagName(tag) {
+      return tag === 'html' && hasNestedHtml ? [{}] : [];
+    },
+    scrollTo: (x, y) => containerScrolls.push([name, x, y]),
+  });
+  const { buttons } = loadScript({
+    documentHeight: 800,
+    elements: [makeTrackedEl('plain', false), makeTrackedEl('nested', true)],
+  });
+
+  buttons[1].click();
+  assert.deepEqual(containerScrolls, [['plain', 0, 1200]]);
+});
