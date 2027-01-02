@@ -412,6 +412,18 @@ function clickMarkAll(actionBar) {
   return btn.dispatchEvent({ type: 'click', target: btn });
 }
 
+test('isPersonPage：仅匹配 /web/person 及其子路径，避免前缀误命中', () => {
+  const { hooks } = loadScript();
+  assert.equal(hooks.isPersonPage('/web/person'), true);
+  assert.equal(hooks.isPersonPage('/web/person/'), true);
+  assert.equal(hooks.isPersonPage('/web/person/liulan'), true);
+  assert.equal(hooks.isPersonPage('/web/person/shujia'), true);
+  assert.equal(hooks.isPersonPage('/web/personal'), false);
+  assert.equal(hooks.isPersonPage('/comic/one-piece'), false);
+  assert.equal(hooks.isPersonPage(''), false);
+  assert.equal(hooks.isPersonPage(null), false);
+});
+
 test('isShujiaPage：仅匹配 /web/person/shujia（允许尾斜杠）', () => {
   const { hooks } = loadScript();
   assert.equal(hooks.isShujiaPage('/web/person/shujia'), true);
@@ -1194,81 +1206,69 @@ test('MutationObserver：点击全部标为已读进度更新与恢复期间不�
   }
 });
 
-test('STYLE_CSS：右下角折页角标，章节链接换行避让，无角标与卡片底色/阴影', () => {
+test('STYLE_CSS：个人中心隐藏 #header 与 footer.footer，书架列表补留白防裁切，卡片统一内边距与圆角，未读卡片整卡柔光晕边且无底色', () => {
   const { styles } = loadScript();
-  assert.equal(styles.length, 1);
-  const css = styles[0];
+  assert.equal(styles.length, 2);
+  assert.match(
+    styles[0],
+    /html\.copymanga-11ze-person\s+#header,\s*html\.copymanga-11ze-person\s+footer\.footer\s*\{[^}]*display:\s*none\s*!important/,
+  );
+  const css = styles[1];
 
-  const listRuleMatch = css.match(/\.copymanga-11ze-list\s*\{([^}]*)\}/);
-  assert.ok(listRuleMatch, '应存在书架行距规则');
+  const listRuleMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s*\{([^}]*)\}/);
+  assert.ok(listRuleMatch, '应存在书架列表留白规则');
+  assert.match(listRuleMatch[1], /box-sizing:\s*border-box/);
+  assert.match(listRuleMatch[1], /padding:\s*12px/);
   assert.match(listRuleMatch[1], /row-gap:\s*16px/);
+  assert.doesNotMatch(listRuleMatch[1], /\bcolumn-gap\s*:/);
+  assert.doesNotMatch(listRuleMatch[1], /(?:^|[;\s])gap\s*:/);
 
   const cardBaseMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s*\{([^}]*)\}/);
-  assert.ok(cardBaseMatch, '应存在卡片底部留白规则');
-  assert.match(cardBaseMatch[1], /padding-bottom:\s*0\b/);
+  assert.ok(cardBaseMatch, '应存在卡片统一壳子规则');
+  assert.match(cardBaseMatch[1], /box-sizing:\s*border-box/);
+  assert.match(cardBaseMatch[1], /padding:\s*8px\s*!important/);
+  assert.match(cardBaseMatch[1], /height:\s*auto\s*!important/);
+  assert.match(cardBaseMatch[1], /border-radius:\s*8px/);
+  assert.match(cardBaseMatch[1], /transition:\s*box-shadow\s+150ms\s+ease/);
+  assert.doesNotMatch(cardBaseMatch[1], /background-color/);
+  assert.doesNotMatch(cardBaseMatch[1], /padding-bottom/);
 
-  const chapterRowMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s+:has\(>\s*a\[href\*="\/chapter\/"\]\)\s*\{([^}]*)\}/);
-  assert.ok(chapterRowMatch, '应存在章节容器换行规则');
-  assert.match(chapterRowMatch[1], /flex-wrap:\s*wrap/);
+  const firstChildMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s*>\s*:first-child\s*\{([^}]*)\}/);
+  assert.ok(firstChildMatch, '应存在首子元素去顶距规则');
+  assert.match(firstChildMatch[1], /margin-top:\s*0\s*!important/);
 
-  const chapterLinkMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s+a\[href\*="\/chapter\/"\]\s*\{([^}]*)\}/);
-  assert.ok(chapterLinkMatch, '应存在章节链接换行与避字规则');
-  const chapterBody = chapterLinkMatch[1];
-  assert.match(chapterBody, /display:\s*block/);
-  assert.match(chapterBody, /width:\s*100%/);
-  assert.match(chapterBody, /box-sizing:\s*border-box/);
-  assert.match(chapterBody, /margin-top:\s*2px/);
-  assert.match(chapterBody, /margin-left:\s*0/);
-  assert.match(chapterBody, /padding-left:\s*0/);
-  assert.match(chapterBody, /padding-right:\s*30px/);
-  assert.match(chapterBody, /white-space:\s*normal/);
-  assert.match(chapterBody, /overflow-wrap:\s*break-word/);
+  const lastChildMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s*>\s*:last-child\s*\{([^}]*)\}/);
+  assert.ok(lastChildMatch, '应存在末子元素去底距规则');
+  assert.match(lastChildMatch[1], /margin-bottom:\s*0\s*!important/);
+  assert.match(lastChildMatch[1], /padding-bottom:\s*0\s*!important/);
+
+  const imgRuleMatch = css.match(/\.shujialiulan\s+\.man_\.copymanga-11ze-list\s+section\s+a\[href\*="\/comic\/"\]\s+img\s*\{([^}]*)\}/);
+  assert.ok(imgRuleMatch, '应存在封面图圆角与防溢出规则');
+  assert.match(imgRuleMatch[1], /display:\s*block/);
+  assert.match(imgRuleMatch[1], /width:\s*100%/);
+  assert.match(imgRuleMatch[1], /max-width:\s*100%/);
+  assert.match(imgRuleMatch[1], /border-radius:\s*4px/);
+  assert.match(imgRuleMatch[1], /object-fit:\s*cover/);
 
   const cardRuleMatch = css.match(/\.shujialiulan\s+\.man_\s+section\.copymanga-11ze-unread\s*\{([^}]*)\}/);
-  assert.ok(cardRuleMatch, '应存在卡片定位规则');
+  assert.ok(cardRuleMatch, '应存在未读卡片柔光晕边规则');
   const cardBody = cardRuleMatch[1];
-  assert.match(cardBody, /position:\s*relative/);
   assert.doesNotMatch(cardBody, /background-color\s*:/);
   assert.doesNotMatch(cardBody, /background\s*:/);
-  assert.doesNotMatch(cardBody, /box-shadow\s*:/);
-  assert.doesNotMatch(cardBody, /border-radius\s*:/);
+  assert.match(
+    cardBody,
+    /box-shadow:\s*0\s+0\s+0\s+1px\s+rgba\(225,\s*29,\s*72,\s*0\.42\),\s*0\s+0\s+0\s+3px\s+rgba\(244,\s*63,\s*94,\s*0\.09\),\s*0\s+4px\s+12px\s+rgba\(225,\s*29,\s*72,\s*0\.14\)/,
+  );
 
-  const cornerMatch = css.match(/\.shujialiulan\s+\.man_\s+section\.copymanga-11ze-unread::before\s*\{([^}]*)\}/);
-  assert.ok(cornerMatch, '应存在右下角折页角标伪元素规则');
-  const cornerBody = cornerMatch[1];
-  assert.match(cornerBody, /content:\s*''/);
-  assert.match(cornerBody, /position:\s*absolute/);
-  assert.match(cornerBody, /right:\s*0/);
-  assert.match(cornerBody, /bottom:\s*6px/);
-  assert.match(cornerBody, /z-index:\s*2/);
-  assert.match(cornerBody, /width:\s*36px/);
-  assert.match(cornerBody, /height:\s*36px/);
-  assert.match(cornerBody, /pointer-events:\s*none/);
-  assert.doesNotMatch(cornerBody, /border-right\s*:/);
-  assert.doesNotMatch(cornerBody, /border-bottom\s*:/);
-  assert.doesNotMatch(cornerBody, /border-bottom-right-radius\s*:/);
-  assert.doesNotMatch(cornerBody, /\btop\s*:/);
-  assert.doesNotMatch(cornerBody, /\bleft\s*:/);
-  assert.doesNotMatch(cornerBody, /box-shadow\s*:/);
-
-  const bgMatch = cornerBody.match(/background:\s*url\("data:image\/svg\+xml,([^"]+)"\)\s+no-repeat\s+right\s+bottom\s*\/\s*contain/);
-  assert.ok(bgMatch, '应使用内联 SVG data URI 背景图');
-  assert.equal(bgMatch[1].includes('#'), false, 'SVG data URI 中不应包含裸 #');
-  const svg = decodeURIComponent(bgMatch[1]);
-  assert.ok(svg.startsWith('<svg ') && svg.endsWith('</svg>'), '解码后应为完整 SVG');
-  assert.match(svg, /viewBox="0 0 40 40"/);
-  assert.match(svg, /#e11d48/);
-  assert.match(svg, /#be123c/);
-  assert.match(svg, /<linearGradient\b/);
-  assert.match(svg, /id="dgBack"/);
-  assert.match(svg, /id="dgFlap"/);
-  assert.match(svg, /<path\b/);
-  assert.doesNotMatch(svg, /<clipPath\b|<polygon\b|stroke-dasharray/);
-
+  assert.doesNotMatch(css, /::before/);
+  assert.doesNotMatch(css, /data:image\/svg\+xml/);
+  assert.doesNotMatch(css, /flex-wrap/);
+  assert.doesNotMatch(css, /a\[href\*="\/chapter\/"\]/);
+  assert.doesNotMatch(css, /padding-right/);
+  assert.doesNotMatch(css, /white-space/);
+  assert.doesNotMatch(css, /overflow-wrap/);
   assert.doesNotMatch(css, /copymanga-11ze-badge/);
-  assert.doesNotMatch(css, /a\s+img\s*\{/);
   assert.doesNotMatch(css, /data-state/);
-  assert.doesNotMatch(css, /#fff1f2/);
   assert.doesNotMatch(css, /copymanga-11ze-read/);
 });
 
@@ -1352,13 +1352,19 @@ test('性能契约：toast/按钮增删与内部变更均不触发重扫，后�
   assert.ok(lsReads > afterInitReads, '恢复可见后应补同步');
 });
 
-test('站内 SPA 跳转：非书架页零样式零观察器，跳入书架激活并同步，离开书架断开观察器', () => {
+test('站内 SPA 跳转：个人中心非书架页仅隐藏 #header 且零观察器，跳入书架注入书架样式并激活，离开个人中心撤销 #header 隐藏类', () => {
   const doc = createDoc();
   const { location, styles, observerRecords, navListeners, windowListeners } = loadScript({
     doc,
     pathname: '/web/person/liulan',
   });
-  assert.equal(styles.length, 0, '非书架页不应注入样式');
+  assert.equal(styles.length, 1, '个人中心非书架页应仅注入个人中心精简样式');
+  assert.match(
+    styles[0],
+    /html\.copymanga-11ze-person\s+#header,\s*html\.copymanga-11ze-person\s+footer\.footer\s*\{[^}]*display:\s*none\s*!important/,
+  );
+  assert.doesNotMatch(styles[0], /copymanga-11ze-list|copymanga-11ze-unread/);
+  assert.equal(doc.documentElement.classList.contains('copymanga-11ze-person'), true);
   assert.equal(observerRecords.filter((o) => o.active).length, 0, '非书架页不应挂载观察器');
 
   const shujia = makeEl('div', ['shujialiulan']);
@@ -1374,15 +1380,30 @@ test('站内 SPA 跳转：非书架页零样式零观察器，跳入书架激活
   location.href = 'https://www.copy5000.com/web/person/shujia';
   navListeners.currententrychange[0]();
 
-  assert.equal(styles.length, 1, '跳入书架后应注入样式');
+  assert.equal(styles.length, 2, '跳入书架后应补注书架样式且不重复注入 #header 样式');
+  assert.equal(doc.documentElement.classList.contains('copymanga-11ze-person'), true);
   assert.equal(observerRecords.filter((o) => o.active).length, 1, '跳入书架后应挂载观察器');
   assert.ok(action.querySelector('.copymanga-11ze-mark-all'), '跳入书架后应挂载全部标为已读按钮');
 
-  // 离开书架
+  // 切换到个人中心其他页：断开观察器但保留个人中心类
   location.pathname = '/web/person/home';
   location.href = 'https://www.copy5000.com/web/person/home';
   windowListeners.popstate[0]();
   assert.equal(observerRecords.filter((o) => o.active).length, 0, '离开书架后应断开观察器');
+  assert.equal(doc.documentElement.classList.contains('copymanga-11ze-person'), true);
+  assert.equal(styles.length, 2);
+
+  // SPA 跳出个人中心：撤销隐藏 #header 作用域类
+  location.pathname = '/comic/test';
+  location.href = 'https://www.copy5000.com/comic/test';
+  windowListeners.popstate[0]();
+  assert.equal(doc.documentElement.classList.contains('copymanga-11ze-person'), false);
+  assert.equal(observerRecords.filter((o) => o.active).length, 0);
+
+  const outside = loadScript({ doc: createDoc(), pathname: '/comic/test' });
+  assert.equal(outside.styles.length, 0, '非个人中心页面不应注入任何样式');
+  assert.equal(outside.doc.documentElement.classList.contains('copymanga-11ze-person'), false);
+  assert.equal(outside.observerRecords.filter((o) => o.active).length, 0);
 });
 
 test('刷新场景：书架页后台刷新切回可见后正常同步', () => {

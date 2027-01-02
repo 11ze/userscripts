@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         拷贝漫画优化
 // @namespace    https://github.com/11ze
-// @version      0.0.5
-// @description  2026-12-28 书架页记录每部漫画上次点击时的最新一话，为未读/有更新项显示右下角折页角标并支持跨分页一键全部标为已读
+// @version      0.0.6
+// @description  2027-01-02 隐藏个人中心顶部蓝条与底部版权栏，书架页记录每部漫画上次点击时的最新一话，为未读/有更新项显示整卡浅红柔光晕边并支持跨分页一键全部标为已读
 // @author       11ze
 // @license      MIT
 // @match        https://www.copy5000.com/web/person/*
@@ -19,6 +19,7 @@
 
   const GM_KEY = 'copymangaShujiaChapters';
   const MIRROR_KEY = 'copymanga-shujia-chapters-11ze';
+  const PERSON_PATH_RE = /^\/web\/person(?:\/|$)/;
   const SHUJIA_PATH_RE = /^\/web\/person\/shujia\/?$/;
   const COMIC_PATH_RE = /^\/comic\/[^/?#]+/;
   const CHAPTER_PATH_RE = /^\/comic\/([^/?#]+)\/chapter\/([^/?#]+)/;
@@ -26,7 +27,9 @@
   const ACTION_BAR_SELECTOR = '.shujialiulan > section.collectAction';
   const LIST_SELECTOR = '.shujialiulan .man_';
   const CARD_SELECTOR = '.shujialiulan .man_ section';
+  const PERSON_CLASS = 'copymanga-11ze-person';
   const LIST_CLASS = 'copymanga-11ze-list';
+  const LIST_CARD_SELECTOR = `${LIST_SELECTOR}.${LIST_CLASS} section`;
   const UNREAD_CLASS = 'copymanga-11ze-unread';
   const MARK_ALL_CLASS = 'copymanga-11ze-mark-all';
   const TOAST_CLASS = 'copymanga-11ze-toast';
@@ -37,61 +40,42 @@
   const DEFAULT_TIMEOUT_MS = 15000;
   const TOAST_DURATION_MS = 2500;
 
-  const UNREAD_CORNER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40">'
-    + '<defs>'
-    + '<linearGradient id="dgBack" x1="1" y1="1" x2="0.2" y2="0.2">'
-    + '<stop offset="0%" stop-color="#e11d48"/>'
-    + '<stop offset="100%" stop-color="#be123c"/>'
-    + '</linearGradient>'
-    + '<linearGradient id="dgFlap" x1="0.1" y1="0.1" x2="0.85" y2="0.85">'
-    + '<stop offset="0%" stop-color="#fff1f2"/>'
-    + '<stop offset="68%" stop-color="#ffe4e6"/>'
-    + '<stop offset="100%" stop-color="#fecdd3"/>'
-    + '</linearGradient>'
-    + '</defs>'
-    + '<path d="M 40 4 C 30 13, 21 15, 11 14 C 13 24, 11 32, 4 40 Q 20 26 40 4 Z" fill="#be123c" opacity="0.10"/>'
-    + '<path d="M 40 5 L 40 36 A 4 4 0 0 1 36 40 L 5 40 Z" fill="url(#dgBack)"/>'
-    + '<path d="M 38.6 10 L 38.6 35.6 A 3 3 0 0 1 35.6 38.6 L 10 38.6" fill="none" stroke="#ffffff" stroke-opacity="0.24" stroke-width="0.7"/>'
-    + '<path d="M 40 5 Q 25 22 5 40 L 13 40 Q 28 26.5 40 13 Z" fill="#be123c" opacity="0.24"/>'
-    + '<path d="M 40 5 C 32 13.5, 24 15.5, 14 14.5 C 15 24.5, 13.5 32, 5 40 C 17 28, 28 17, 40 5 Z" fill="url(#dgFlap)" stroke="#e11d48" stroke-opacity="0.62" stroke-width="0.75" stroke-linejoin="round"/>'
-    + '<path d="M 37.5 7.5 C 30.5 14, 23.5 16, 15.5 15.6 C 16.1 23.6, 14.4 30.2, 8 36.8" fill="none" stroke="#ffffff" stroke-opacity="0.82" stroke-width="0.9" stroke-linecap="round"/>'
-    + '</svg>';
-  const UNREAD_CORNER_BG = `url("data:image/svg+xml,${encodeURIComponent(UNREAD_CORNER_SVG)}")`;
+  const PERSON_STYLE_CSS = `
+    html.${PERSON_CLASS} #header,
+    html.${PERSON_CLASS} footer.footer {
+      display: none !important;
+    }
+  `;
 
-  const STYLE_CSS = `
-    .${LIST_CLASS} {
+  const SHUJIA_STYLE_CSS = `
+    ${LIST_SELECTOR}.${LIST_CLASS} {
+      box-sizing: border-box;
+      padding: 12px;
       row-gap: 16px;
     }
-    ${LIST_SELECTOR}.${LIST_CLASS} section {
-      padding-bottom: 0;
+    ${LIST_CARD_SELECTOR} {
+      box-sizing: border-box;
+      padding: 8px !important;
+      height: auto !important;
+      border-radius: 8px;
+      transition: box-shadow 150ms ease;
     }
-    ${LIST_SELECTOR}.${LIST_CLASS} section :has(> a[href*="/chapter/"]) {
-      flex-wrap: wrap;
+    ${LIST_CARD_SELECTOR} > :first-child {
+      margin-top: 0 !important;
     }
-    ${LIST_SELECTOR}.${LIST_CLASS} section a[href*="/chapter/"] {
+    ${LIST_CARD_SELECTOR} > :last-child {
+      margin-bottom: 0 !important;
+      padding-bottom: 0 !important;
+    }
+    ${LIST_CARD_SELECTOR} a[href*="/comic/"] img {
       display: block;
       width: 100%;
-      box-sizing: border-box;
-      margin-top: 2px;
-      margin-left: 0;
-      padding-left: 0;
-      padding-right: 30px;
-      white-space: normal;
-      overflow-wrap: break-word;
+      max-width: 100%;
+      border-radius: 4px;
+      object-fit: cover;
     }
     ${CARD_SELECTOR}.${UNREAD_CLASS} {
-      position: relative;
-    }
-    ${CARD_SELECTOR}.${UNREAD_CLASS}::before {
-      content: '';
-      position: absolute;
-      right: 0;
-      bottom: 6px;
-      z-index: 2;
-      width: 36px;
-      height: 36px;
-      background: ${UNREAD_CORNER_BG} no-repeat right bottom / contain;
-      pointer-events: none;
+      box-shadow: 0 0 0 1px rgba(225, 29, 72, 0.42), 0 0 0 3px rgba(244, 63, 94, 0.09), 0 4px 12px rgba(225, 29, 72, 0.14);
     }
     .${MARK_ALL_CLASS} {
       margin-left: 16px;
@@ -290,6 +274,10 @@
     }
     const saved = chapterStore.save(records);
     return { records, saved };
+  }
+
+  function isPersonPage(pathname) {
+    return typeof pathname === 'string' && PERSON_PATH_RE.test(pathname);
   }
 
   function isShujiaPage(pathname) {
@@ -666,12 +654,22 @@
     }
   }
 
-  let styleInjected = false;
+  const injectedStyles = new Set();
 
-  function ensureStyles() {
-    if (styleInjected) return;
-    styleInjected = true;
-    GM_addStyle(STYLE_CSS);
+  function ensureStyle(css) {
+    if (injectedStyles.has(css)) return;
+    injectedStyles.add(css);
+    GM_addStyle(css);
+  }
+
+  function syncPersonClass(active) {
+    const root = document.documentElement;
+    if (!root?.classList) return;
+    if (active) {
+      if (!root.classList.contains(PERSON_CLASS)) root.classList.add(PERSON_CLASS);
+      return;
+    }
+    if (root.classList.contains(PERSON_CLASS)) root.classList.remove(PERSON_CLASS);
   }
 
   function ensureObserver() {
@@ -696,8 +694,13 @@
   }
 
   function syncRoute(immediate) {
+    const onPerson = isPersonPage(location.pathname);
+    syncPersonClass(onPerson);
+    if (onPerson) {
+      ensureStyle(PERSON_STYLE_CSS);
+    }
     if (isShujiaPage(location.pathname)) {
-      ensureStyles();
+      ensureStyle(SHUJIA_STYLE_CSS);
       ensureObserver();
       if (document.hidden) return;
       if (immediate) syncPage();
@@ -723,6 +726,7 @@
 
   if (window.__COPYMANGA_TEST__) {
     window.__COPYMANGA_TEST__.hooks = {
+      isPersonPage,
       isShujiaPage,
       parseChapterHref,
       parseCardInfo,
