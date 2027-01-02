@@ -1,193 +1,39 @@
 <!doctype html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>查看网址 · 弹窗重设计 — 可交互原型</title>
-<!--
-  查看网址（src/url_viewer.user.js）弹窗重设计 · 站点可交互原型
-  设计源：artifacts/查看网址-弹窗重设计（Open Artifact 画布，states 页 5 张）
-  实现同步：顶部居中面板、逐行编辑与脏值、单段/多段/参数内嵌路由、空态、
-  深色跟随系统（也可手动切换）、复制完整地址、键盘 ↑↓/E 与 Ctrl+U。
-  底部的场景与明暗只服务原型演示，不是产品的一部分。
--->
+<title>查看网址 · 极简版交互原型</title>
 <style>
   :root {
     --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    --page-bg: #f4f5f7;
-    --page-ink: #18181b;
-    --page-muted: #71717a;
-    --browser-bg: #ffffff;
-    --browser-border: #e4e7ec;
-    --chrome-bg: #f7f8fa;
-    --chrome-border: #e9ebf0;
-    --addr-bg: #ffffff;
-    --addr-border: #e9ebf0;
-    --addr-ink: #475467;
-    --skeleton: #dfe3e9;
-    --skeleton-soft: #e6e9ee;
-    --card-bg: #ffffff;
-    --card-border: #e9ecf1;
-    --controls-bg: #ffffff;
-    --controls-border: #e4e7ec;
-    --select-bg: #ffffff;
-    --select-border: #e4e7ec;
-    --select-ink: #344054;
-    --open-bg: #4f46e5;
-    --open-hover: #4338ca;
-
-    --pv-surface: linear-gradient(180deg, #ffffff 0%, #fbfbfc 100%);
-    --pv-ink: #18181b;
-    --pv-secondary: #3f3f46;
-    --pv-muted: #71717a;
-    --pv-key: #52525b;
-    --pv-value: #27272a;
-    --pv-pencil: #8e8e96;
-    --pv-url: #52525b;
-    --pv-border: rgba(9, 9, 11, 0.09);
-    --pv-hairline: rgba(9, 9, 11, 0.07);
-    --pv-soft: #f1f1f4;
-    --pv-row-hover: #f7f7f9;
-    --pv-card-row-hover: #ffffff;
-    --pv-accent: #4f46e5;
-    --pv-focus: #4f46e5;
-    --pv-tile-bg: linear-gradient(180deg, #f2f3ff 0%, #eaecff 100%);
-    --pv-tile-border: rgba(79, 70, 229, 0.16);
-    --pv-tile-ink: #4f46e5;
-    --pv-tile-highlight: #ffffff;
-    --pv-card-1: #f7f7fb;
-    --pv-card-2: #efeff6;
-    --pv-rail-1: #d8dcf2;
-    --pv-rail-2: #c6cbea;
-    --pv-rail-3: #b8bee4;
-    --pv-node-bg: #ffffff;
-    --pv-node-ink-2: #3730a3;
-    --pv-node-ink-3: #312e81;
-    --pv-chip-bg: #ffffff;
-    --pv-chip-border: rgba(9, 9, 11, 0.07);
-    --pv-dirty-bg: rgba(180, 83, 9, 0.06);
-    --pv-dirty-bg-hover: rgba(180, 83, 9, 0.1);
-    --pv-dirty-ink: #92400e;
-    --pv-dirty-dot: #b45309;
-    --pv-amber-border: rgba(180, 83, 9, 0.16);
-    --pv-footer-dirty-bg: rgba(251, 251, 252, 0.92);
-    --pv-btn-bg: #ffffff;
-    --pv-btn-border: rgba(9, 9, 11, 0.12);
-    --pv-primary-bg: #18181b;
-    --pv-primary-fg: #ffffff;
-    --pv-primary-hover: #000000;
-    --pv-toast-bg: #18181b;
-    --pv-toast-fg: #ffffff;
-    --pv-toast-border: rgba(255, 255, 255, 0.12);
-    --pv-error: #dc2626;
-    --pv-kbd-bg: #ffffff;
-    --pv-kbd-border: rgba(9, 9, 11, 0.12);
-    --pv-kbd-ink: #52525b;
-    --pv-sep: #d4d4d8;
-    --pv-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px rgba(9, 9, 11, 0.04), 0 18px 44px -10px rgba(9, 9, 11, 0.22);
-    --pv-dot-root: #18181b;
-    --pv-dot-1: #4f46e5;
-    --pv-dot-2: #4338ca;
-    --pv-dot-3: #3730a3;
-    --pv-halo: #f1f1f4;
-    --pv-halo-acc: rgba(79, 70, 229, 0.14);
-    --pv-input-bg: #ffffff;
-    --pv-input-border: #4f46e5;
-    --pv-ring: rgba(79, 70, 229, 0.14);
-    --pv-empty-tile: linear-gradient(180deg, #f7f7f9 0%, #f1f1f4 100%);
-    --pv-empty-border: rgba(9, 9, 11, 0.07);
-    --pv-empty-shadow: 0 6px 14px -6px rgba(9, 9, 11, 0.18), inset 0 1px 0 #ffffff;
+    --page-bg: #f5f5f5;
+    --page-ink: #171717;
+    --page-muted: #737373;
+    --surface: #ffffff;
+    --border: #e5e5e5;
+    --subtle: #f5f5f5;
+    --skeleton: #e5e5e5;
+    --skeleton-soft: #efefef;
     color-scheme: light;
   }
 
   html[data-theme="dark"] {
-    --page-bg: #0b0b0d;
-    --page-ink: #fafafa;
-    --page-muted: #a1a1aa;
-    --browser-bg: #131316;
-    --browser-border: #232327;
-    --chrome-bg: #141417;
-    --chrome-border: #232327;
-    --addr-bg: #1b1b20;
-    --addr-border: #2a2a30;
-    --addr-ink: #a1a1aa;
-    --skeleton: #26262b;
-    --skeleton-soft: #1f1f23;
-    --card-bg: #161619;
-    --card-border: #232327;
-    --controls-bg: #1a1a1e;
-    --controls-border: #2a2a30;
-    --select-bg: #222227;
-    --select-border: #34343a;
-    --select-ink: #e4e4e7;
-    --open-bg: #6366f1;
-    --open-hover: #818cf8;
-
-    --pv-surface: linear-gradient(180deg, #1c1c20 0%, #17171a 100%);
-    --pv-ink: #fafafa;
-    --pv-secondary: #d4d4d8;
-    --pv-muted: #a1a1aa;
-    --pv-key: #a1a1aa;
-    --pv-value: #e4e4e7;
-    --pv-pencil: #8e8e96;
-    --pv-url: #a1a1aa;
-    --pv-border: rgba(255, 255, 255, 0.1);
-    --pv-hairline: rgba(255, 255, 255, 0.08);
-    --pv-soft: rgba(255, 255, 255, 0.08);
-    --pv-row-hover: rgba(255, 255, 255, 0.05);
-    --pv-card-row-hover: rgba(255, 255, 255, 0.06);
-    --pv-accent: #818cf8;
-    --pv-focus: #818cf8;
-    --pv-tile-bg: linear-gradient(180deg, rgba(129, 140, 248, 0.18) 0%, rgba(129, 140, 248, 0.1) 100%);
-    --pv-tile-border: rgba(129, 140, 248, 0.24);
-    --pv-tile-ink: #a5b4fc;
-    --pv-tile-highlight: rgba(255, 255, 255, 0.08);
-    --pv-card-1: #1f1f24;
-    --pv-card-2: #24242a;
-    --pv-rail-1: #3a3f5c;
-    --pv-rail-2: #4b5178;
-    --pv-rail-3: #5b6290;
-    --pv-node-bg: #1c1c20;
-    --pv-node-ink-2: #c7d2fe;
-    --pv-node-ink-3: #e0e7ff;
-    --pv-chip-bg: #26262c;
-    --pv-chip-border: rgba(255, 255, 255, 0.08);
-    --pv-dirty-bg: rgba(251, 191, 36, 0.1);
-    --pv-dirty-bg-hover: rgba(251, 191, 36, 0.14);
-    --pv-dirty-ink: #fbbf24;
-    --pv-dirty-dot: #fbbf24;
-    --pv-amber-border: rgba(251, 191, 36, 0.22);
-    --pv-footer-dirty-bg: rgba(23, 23, 26, 0.92);
-    --pv-btn-bg: #222227;
-    --pv-btn-border: rgba(255, 255, 255, 0.12);
-    --pv-primary-bg: #fafafa;
-    --pv-primary-fg: #18181b;
-    --pv-primary-hover: #ffffff;
-    --pv-toast-bg: #fafafa;
-    --pv-toast-fg: #18181b;
-    --pv-toast-border: rgba(0, 0, 0, 0.1);
-    --pv-kbd-bg: #1f1f23;
-    --pv-kbd-border: rgba(255, 255, 255, 0.12);
-    --pv-kbd-ink: #d4d4d8;
-    --pv-sep: #3f3f46;
-    --pv-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.5), 0 24px 60px -12px rgba(0, 0, 0, 0.7);
-    --pv-dot-root: #fafafa;
-    --pv-dot-1: #818cf8;
-    --pv-dot-2: #a5b4fc;
-    --pv-dot-3: #c7d2fe;
-    --pv-halo: rgba(255, 255, 255, 0.08);
-    --pv-halo-acc: rgba(129, 140, 248, 0.18);
-    --pv-input-bg: #1f1f23;
-    --pv-input-border: #818cf8;
-    --pv-ring: rgba(129, 140, 248, 0.18);
-    --pv-empty-tile: #232329;
-    --pv-empty-border: rgba(255, 255, 255, 0.08);
-    --pv-empty-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --page-bg: #0e0e0f;
+    --page-ink: #ededed;
+    --page-muted: #85858b;
+    --surface: #141415;
+    --border: #2a2a2d;
+    --subtle: #1d1d1f;
+    --skeleton: #262629;
+    --skeleton-soft: #1f1f22;
     color-scheme: dark;
   }
 
-  * { box-sizing: border-box; }
+  * {
+    box-sizing: border-box;
+  }
 
   body {
     margin: 0;
@@ -198,1286 +44,1220 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  .hidden { display: none !important; }
-
-  /* ==================== 原型页头 ==================== */
   .proto-head {
-    text-align: center;
-    padding: 22px 16px 4px;
     display: flex;
-    flex-direction: column;
-    gap: 5px;
     align-items: center;
-  }
-  .proto-head strong { font-size: 15px; font-weight: 700; }
-  .proto-head span { font-size: 12.5px; color: var(--page-muted); }
-  .proto-head kbd {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    background: var(--select-bg);
-    border: 1px solid var(--select-border);
-    border-bottom-width: 2px;
-    border-radius: 5px;
-    padding: 1px 5px;
-    color: var(--page-ink);
+    justify-content: center;
+    gap: 10px;
+    padding: 20px 16px 4px;
+    font-size: 13px;
+    color: var(--page-muted);
   }
 
-  /* ==================== 假浏览器 ==================== */
-  .browser {
-    max-width: 940px;
-    margin: 18px auto 120px;
-    border-radius: 12px;
-    overflow: hidden;
-    border: 1px solid var(--browser-border);
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
-    background: var(--browser-bg);
+  .proto-logo {
+    width: 22px;
+    height: 22px;
+    flex: none;
   }
+
+  .proto-head strong {
+    color: var(--page-ink);
+    font-weight: 500;
+  }
+
+  .browser {
+    max-width: 920px;
+    margin: 16px auto 112px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+
   .chrome {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     padding: 10px 14px;
-    background: var(--chrome-bg);
-    border-bottom: 1px solid var(--chrome-border);
+    border-bottom: 1px solid var(--border);
+    background: var(--subtle);
   }
-  .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
-  .dot.red { background: #ff5f57; }
-  .dot.yellow { background: #febc2e; }
-  .dot.green { background: #28c840; }
+
   .addr {
     flex: 1;
-    margin-left: 10px;
-    background: var(--addr-bg);
-    border: 1px solid var(--addr-border);
-    border-radius: 8px;
-    padding: 6px 12px;
+    min-width: 0;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--page-muted);
     font-family: var(--font-mono);
     font-size: 12px;
-    color: var(--addr-ink);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+
   .page {
-    padding: 30px 34px 44px;
     display: grid;
-    gap: 13px;
-    min-height: 46vh;
+    gap: 14px;
+    min-height: 52vh;
+    padding: 32px;
     align-content: start;
   }
-  .ph { background: var(--skeleton); border-radius: 6px; }
-  .ph-title { height: 22px; width: 46%; }
-  .ph-line { height: 10px; background: var(--skeleton-soft); }
-  .ph-img { height: 150px; border-radius: 10px; margin-top: 8px; background: var(--skeleton); }
 
-  /* ==================== 底部控制 ==================== */
+  .ph {
+    border-radius: 4px;
+    background: var(--skeleton);
+  }
+
+  .ph-title {
+    width: 42%;
+    height: 20px;
+  }
+
+  .ph-line {
+    height: 10px;
+    background: var(--skeleton-soft);
+  }
+
+  .ph-box {
+    height: 148px;
+    margin-top: 6px;
+    border-radius: 8px;
+  }
+
   .controls {
     position: fixed;
-    bottom: 18px;
     left: 50%;
+    bottom: 16px;
     transform: translateX(-50%);
     display: flex;
     align-items: center;
     gap: 8px;
-    background: var(--controls-bg);
-    border: 1px solid var(--controls-border);
-    border-radius: 999px;
-    padding: 7px 10px;
-    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14);
-    z-index: 9000;
-  }
-  .controls-label { font-size: 12px; color: var(--page-muted); font-weight: 600; }
-  .controls select {
-    border: 1px solid var(--select-border);
-    border-radius: 8px;
+    width: max-content;
+    max-width: calc(100vw - 24px);
     padding: 6px 8px;
-    font-size: 12.5px;
-    color: var(--select-ink);
-    background: var(--select-bg);
-    font-family: inherit;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    z-index: 2147483647;
+    font-size: 12px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10);
   }
+
+  .controls select,
   .controls button {
-    border: 0;
-    border-radius: 999px;
-    padding: 8px 14px;
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    font-family: inherit;
-    background: var(--pv-soft);
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--subtle);
     color: var(--page-ink);
-  }
-  .controls button:hover { background: var(--pv-row-hover); }
-  .controls .open-btn { background: var(--open-bg); color: #ffffff; }
-  .controls .open-btn:hover { background: var(--open-hover); }
-
-  /* ==================== 面板 ==================== */
-  .pv {
-    position: fixed;
-    top: max(16px, 9vh);
-    left: 0;
-    right: 0;
-    margin: 0 auto;
-    width: min(500px, calc(100vw - 32px));
-    max-height: 80vh;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    z-index: 9999;
-    background: var(--pv-surface);
-    border: 1px solid var(--pv-border);
-    border-radius: 16px;
-    box-shadow: var(--pv-shadow);
-    color: var(--pv-ink);
-    font-family: var(--font-sans);
-    font-size: 13px;
-    line-height: 1.45;
-    text-align: left;
-    animation: pv-in 0.18s cubic-bezier(0.2, 0, 0, 1);
-  }
-
-  @keyframes pv-in {
-    from { opacity: 0; transform: translateY(-6px) scale(0.995); }
-    to { opacity: 1; transform: none; }
-  }
-
-  .pv-ic { display: flex; align-items: center; justify-content: center; flex: none; }
-
-  .pv-header { flex: none; padding: 14px 14px 10px; }
-  .pv-head-top { display: flex; align-items: center; gap: 9px; }
-  .pv-title-icon {
-    flex: none;
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    background: var(--pv-tile-bg);
-    border: 1px solid var(--pv-tile-border);
-    box-shadow: inset 0 1px 0 var(--pv-tile-highlight);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--pv-tile-ink);
-  }
-  .pv-title { flex: 1; margin: 0; font-size: 13px; font-weight: 650; letter-spacing: 0.01em; }
-  .pv-icon-btn {
-    flex: none;
-    width: 30px;
-    height: 30px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: 7px;
-    background: none;
-    color: var(--pv-muted);
-    cursor: pointer;
-    padding: 0;
-  }
-  .pv-icon-btn:hover { background: var(--pv-soft); color: var(--pv-ink); }
-  .pv-url-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
-  .pv-url-toggle {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-    text-align: left;
-  }
-  .pv-url-text {
-    display: block;
-    flex: 1 1 auto;
-    min-width: 0;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    line-height: 1.65;
-    color: var(--pv-url);
+    font-family: inherit;
+    font-size: 12px;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-align: left;
+    cursor: pointer;
   }
-  .pv-url-text.expanded {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    word-break: break-all;
-    max-height: 92px;
-    overflow-y: auto;
-    text-overflow: clip;
-  }
-  .pv-chevron { display: flex; flex: none; color: var(--pv-muted); transition: transform 0.15s ease; }
-  .pv-chevron.expanded { transform: rotate(180deg); }
-  .pv-copy-btn {
+
+  .controls button {
     flex: none;
-    width: 28px;
-    height: 28px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--pv-key);
-    cursor: pointer;
-    padding: 0;
   }
-  .pv-copy-btn:hover { background: var(--pv-soft); color: var(--pv-ink); }
 
-  .pv-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-  .pv-section { padding: 2px 14px 0; display: flex; align-items: center; gap: 8px; }
-  .pv-section-text { font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; color: var(--pv-muted); }
-  .pv-hairline { flex: 1; height: 1px; background: linear-gradient(90deg, var(--pv-hairline), transparent); }
-  .pv-rows { display: flex; flex-direction: column; gap: 1px; padding: 4px 8px 6px; }
-  .pv-card-rows { display: flex; flex-direction: column; gap: 1px; padding: 0 8px 2px 5px; }
-
-  .pv-row {
-    display: flex;
-    align-items: center;
-    border-radius: 8px;
-    padding: 1px 2px;
-    transition: background-color 0.12s ease, box-shadow 0.12s ease;
-  }
-  .pv-row:not(.editing):hover { background: var(--pv-row-hover); box-shadow: inset 2px 0 0 var(--pv-accent); }
-  .pv-row.dirty:not(.editing) { background: var(--pv-dirty-bg); }
-  .pv-row.dirty:not(.editing):hover { background: var(--pv-dirty-bg-hover); box-shadow: inset 2px 0 0 var(--pv-dirty-dot); }
-  .pv-card .pv-row:not(.editing):hover { background: var(--pv-card-row-hover); }
-  .pv-gutter { flex: none; width: 8px; display: flex; align-items: center; justify-content: center; }
-  .pv-dirty-dot { display: none; width: 5px; height: 5px; border-radius: 50%; background: var(--pv-dirty-dot); }
-  .pv-row.dirty .pv-dirty-dot { display: block; }
-  .pv-key {
-    flex: 0 0 130px;
-    padding: 8px;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--pv-key);
-    font-size: 12.5px;
-    font-weight: 600;
-    line-height: 1.45;
-    text-align: left;
-    cursor: pointer;
-    overflow-wrap: anywhere;
-  }
-  .pv-card .pv-key { flex-basis: 108px; }
-  .pv-val {
-    flex: 1 1 auto;
+  .controls select {
     min-width: 0;
-    padding: 8px;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--pv-value);
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    line-height: 1.5;
-    text-align: left;
-    cursor: pointer;
-    overflow-wrap: anywhere;
-  }
-  .pv-pencil {
-    flex: none;
-    width: 30px;
-    height: 30px;
-    margin-left: 2px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: 7px;
-    background: none;
-    color: var(--pv-pencil);
-    cursor: pointer;
-    padding: 0;
-  }
-  .pv-pencil:hover { background: var(--pv-soft); color: var(--pv-accent); }
-  .pv-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    height: 30px;
-    border: 1px solid var(--pv-input-border);
-    border-radius: 6px;
-    background: var(--pv-input-bg);
-    color: var(--pv-ink);
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    padding: 0 8px;
-    outline: none;
-    box-shadow: 0 0 0 3px var(--pv-ring);
-  }
-  .pv-mini {
-    flex: none;
-    width: 28px;
-    height: 28px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--pv-key);
-    cursor: pointer;
-    padding: 0;
-  }
-  .pv-mini.muted { color: var(--pv-muted); }
-  .pv-mini:hover { background: var(--pv-soft); }
-
-  .pv-seg-head { display: flex; align-items: baseline; gap: 7px; padding: 8px 8px 3px 0; }
-  .pv-seg-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; align-self: center; }
-  .pv-dot-0 { background: var(--pv-dot-root); box-shadow: 0 0 0 3px var(--pv-halo); }
-  .pv-dot-1 { background: var(--pv-dot-1); box-shadow: 0 0 0 3px var(--pv-halo-acc); }
-  .pv-dot-2 { background: var(--pv-dot-2); box-shadow: 0 0 0 3px var(--pv-halo-acc); }
-  .pv-dot-3 { background: var(--pv-dot-3); box-shadow: 0 0 0 3px var(--pv-halo-acc); }
-  .pv-host { font-size: 12px; font-weight: 650; color: var(--pv-ink); overflow-wrap: anywhere; }
-  .pv-path { font-size: 11.5px; color: var(--pv-muted); overflow-wrap: anywhere; }
-  .pv-chip {
-    margin-left: auto;
-    flex: none;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: var(--pv-chip-bg);
-    border: 1px solid var(--pv-chip-border);
-    font-size: 10px;
-    line-height: 1.4;
-    color: var(--pv-muted);
-  }
-  .pv-card { position: relative; margin-left: 10px; padding: 2px 8px 4px 12px; }
-  .pv-depth-1 { margin-top: 2px; border-left: 2px solid var(--pv-rail-1); border-radius: 10px; background: var(--pv-card-1); }
-  .pv-depth-2 { margin-top: 4px; border-left: 2px solid var(--pv-rail-2); border-radius: 9px; background: var(--pv-card-2); }
-  .pv-depth-3 { margin-top: 4px; border-left: 2px solid var(--pv-rail-3); border-radius: 8px; background: var(--pv-card-2); }
-  .pv-card-node {
-    position: absolute;
-    left: -8px;
-    top: 9px;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--pv-node-bg);
-    border: 1px solid var(--pv-rail-1);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--font-mono);
-    font-size: 9px;
-    line-height: 1;
-    color: var(--pv-accent);
-  }
-  .pv-depth-2 .pv-card-node { border-color: var(--pv-rail-2); color: var(--pv-node-ink-2); }
-  .pv-depth-3 .pv-card-node { border-color: var(--pv-rail-3); color: var(--pv-node-ink-3); }
-  .pv-root-seg { padding-left: 10px; }
-
-  .pv-footer {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 14px 11px;
-    border-top: 1px solid var(--pv-hairline);
-  }
-  .pv-footer.spread { justify-content: space-between; }
-  .pv-footer.dirty { padding: 9px 10px 10px 14px; background: var(--pv-footer-dirty-bg); }
-  .pv-hint { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--pv-muted); }
-  .pv-sep { color: var(--pv-sep); }
-  .pv-kbd {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 4px;
-    border: 1px solid var(--pv-kbd-border);
-    border-bottom-width: 2px;
-    border-radius: 4px;
-    background: var(--pv-kbd-bg);
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    color: var(--pv-kbd-ink);
-  }
-  .pv-dirty-chip {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 9px;
-    border-radius: 999px;
-    background: var(--pv-dirty-bg);
-    border: 1px solid var(--pv-amber-border);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--pv-dirty-ink);
-  }
-  .pv-dirty-chip .pv-dirty-dot { display: block; }
-  .pv-btn {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    height: 32px;
-    padding: 0 12px;
-    border-radius: 8px;
-    font-size: 11.5px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .pv-btn-ghost { background: var(--pv-btn-bg); border: 1px solid var(--pv-btn-border); color: var(--pv-secondary); }
-  .pv-btn-ghost:hover { background: var(--pv-row-hover); }
-  .pv-btn-primary { background: var(--pv-primary-bg); border: 0; color: var(--pv-primary-fg); }
-  .pv-btn-primary:hover { background: var(--pv-primary-hover); }
-  .pv-spacer { flex: 1; }
-
-  .pv-empty { padding: 24px 20px 26px; text-align: center; }
-  .pv-empty-tile {
-    width: 44px;
-    height: 44px;
-    margin: 0 auto 12px;
-    border-radius: 12px;
-    background: var(--pv-empty-tile);
-    border: 1px solid var(--pv-empty-border);
-    box-shadow: var(--pv-empty-shadow);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--pv-muted);
-  }
-  .pv-empty-title { font-size: 13px; font-weight: 650; color: var(--pv-ink); }
-  .pv-empty-desc { margin-top: 5px; font-size: 11.5px; line-height: 1.6; color: var(--pv-muted); }
-  .pv-mono { font-family: var(--font-mono); color: var(--pv-key); }
-
-  .pv-toast {
-    position: absolute;
-    left: 50%;
-    bottom: 52px;
-    transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 11px;
-    border-radius: 8px;
-    background: var(--pv-toast-bg);
-    border: 1px solid var(--pv-toast-border);
-    color: var(--pv-toast-fg);
-    font-size: 11.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
-    pointer-events: none;
-    z-index: 1;
-    animation: pv-toast-in 0.16s ease-out;
-  }
-  .pv-toast.error { background: var(--pv-error); color: #ffffff; border-color: var(--pv-error); }
-  @keyframes pv-toast-in {
-    from { opacity: 0; transform: translate(-50%, 4px); }
-    to { opacity: 1; transform: translate(-50%, 0); }
+    max-width: 190px;
   }
 
-  .pv button:focus-visible { outline: 2px solid var(--pv-focus); outline-offset: 2px; }
-  .pv .pv-key:focus-visible, .pv .pv-val:focus-visible { outline-offset: -2px; }
+  .controls button.primary {
+    border-color: var(--page-ink);
+    background: var(--page-ink);
+    color: var(--surface);
+    font-weight: 500;
+  }
 
-  /* ==================== 页面 toast（模拟导航） ==================== */
   .site-toast {
     position: fixed;
-    left: 50%;
-    bottom: 84px;
-    transform: translateX(-50%);
-    padding: 9px 15px;
-    border-radius: 8px;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--pv-toast-fg);
-    background: var(--pv-toast-bg);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-    pointer-events: none;
-    white-space: nowrap;
-    z-index: 9900;
+    top: 16px;
+    right: 16px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: var(--page-ink);
+    color: var(--surface);
+    font-size: 12px;
+    font-weight: 500;
+    z-index: 2147483647;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .pv, .pv-toast { animation: none; }
-  }
+  @media (max-width: 480px) {
+    .browser {
+      margin: 12px 8px 96px;
+    }
 
-  @media (max-width: 560px) {
-    .browser { margin: 12px 12px 120px; }
-    .page { padding: 22px 18px 34px; }
-    .controls { gap: 6px; padding: 6px 8px; max-width: calc(100vw - 24px); }
-    .controls-label { display: none; }
-    .proto-head span { max-width: 320px; }
+    .page {
+      padding: 20px;
+    }
+
+    .controls {
+      gap: 6px;
+    }
+
+    .controls select {
+      max-width: 140px;
+    }
   }
 </style>
 </head>
 <body>
-
   <header class="proto-head">
-    <strong>查看网址 · 弹窗重设计</strong>
-    <span>可交互原型 — 点键/值复制 · 铅笔逐行编辑 · <kbd>Ctrl</kbd>+<kbd>U</kbd> 开关 · 底部切换场景与明暗</span>
+    <img class="proto-logo" alt="查看网址图标" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxODE4MWIiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMjYgMjJoLTZhMTAgMTAgMCAwIDAgMCAyMGg2Ii8+PHBhdGggZD0iTTM4IDIyaDZhMTAgMTAgMCAwIDEgMCAyMGgtNiIvPjxwYXRoIGQ9Ik0yMyAzMmgxOCIvPjwvZz48L3N2Zz4=">
+    <strong>查看网址 v0.7.0</strong>
+    <span>Shadow DOM · 极简中性色</span>
   </header>
 
-  <div class="browser">
+  <main class="browser" aria-hidden="true">
     <div class="chrome">
-      <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
-      <div class="addr" id="addr" title="当前地址（decode 后显示）"></div>
+      <div class="addr" id="addr"></div>
     </div>
     <div class="page">
       <div class="ph ph-title"></div>
-      <div class="ph ph-line" style="width: 96%"></div>
-      <div class="ph ph-line" style="width: 88%"></div>
-      <div class="ph ph-line" style="width: 92%"></div>
-      <div class="ph ph-line" style="width: 58%"></div>
-      <div class="ph ph-img"></div>
-      <div class="ph ph-line" style="width: 90%"></div>
-      <div class="ph ph-line" style="width: 74%"></div>
+      <div class="ph ph-line" style="width: 82%;"></div>
+      <div class="ph ph-line" style="width: 68%;"></div>
+      <div class="ph ph-box"></div>
+      <div class="ph ph-line" style="width: 74%;"></div>
+      <div class="ph ph-line" style="width: 58%;"></div>
     </div>
-  </div>
-
-  <div id="popup-root"></div>
+  </main>
 
   <div class="controls" id="controls">
-    <label class="controls-label" for="scenario">场景</label>
-    <select id="scenario"></select>
-    <button id="theme-btn" type="button">暗色</button>
-    <button id="open-btn" type="button" class="open-btn hidden">打开弹窗</button>
+    <select id="scenario" aria-label="选择演示场景"></select>
+    <button type="button" id="theme-btn">暗色</button>
+    <button type="button" class="primary" id="open-btn">打开</button>
   </div>
 
 <script>
 (function () {
   'use strict';
 
-  var SCENARIOS = [
-    { label: '简单后台', url: 'https://admin.example.com/dashboard?tab=overview&range=7d&refresh=30' },
-    { label: '多段嵌套', url: 'https://bi.example.com/app#https://charts.example.com/render?type=line&from=2026-10-01&to=2026-10-31#https://tables.example.com/grid?sort=amount&dir=desc' },
-    { label: '参数内嵌路由', url: 'https://jvs.example.com/#/myiframe?name=demo&src=%2Fpage-design-ui%2F%23%2Flist%2Fuse%3Fid%3Dabc%26jvsAppId%3Dapp1%26lang%3DC%252B%252B%26tag%3Da%2523b' },
-    { label: '中文参数', url: 'https://docs.example.com/search?q=%E6%9F%A5%E7%9C%8B%E7%BD%91%E5%9D%80&lang=zh&page=2' },
-    { label: '无参数', url: 'https://news.example.com/articles/2026/url-viewer-redesign' }
+  const HOST_ID = '11ze-url-reader-root';
+  const POPUP_ID = '11ze-url-reader-popup';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const FONT_SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif';
+  const FONT_MONO = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace';
+
+  const SCENARIOS = [
+    {
+      label: '单段多参数',
+      url: 'https://example.com/search?q=userscript&page=2&sort=updated&lang=zh-CN',
+    },
+    {
+      label: '多段 # 路由',
+      url: 'https://app.example.com/workspace?tab=list#/projects/alpha?filter=open&page=1#/detail/42?mode=edit',
+    },
+    {
+      label: '编码内嵌 iframe 路由',
+      url: 'https://jvs.example.com/#/myiframe?name=demo&src=%2Fpage-design-ui%2F%23%2Flist%2Fuse%3Fid%3Dabc123%26jvsAppId%3Dapp1%26lang%3DC%252B%252B%26tag%3Da%2523b',
+    },
+    {
+      label: '超长值与特殊字符',
+      url: 'https://example.com/callback?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IjExemUiLCJpYXQiOjE3OTg4ODk0NTJ9.signature_segment_very_long_for_wrapping_check&redirect=https%3A%2F%2Fexample.com%2Fdashboard%3Ftab%3Dsettings%26view%3Dcompact&expr=a%26b%3Dc%2B1',
+    },
+    {
+      label: '无参数空态',
+      url: 'https://example.com/docs/getting-started',
+    },
   ];
 
-  var ICONS = {
-    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-    chevron: '<path d="m6 9 6 6 6-6"/>',
-    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
-    close: '<path d="M18 6 6 18M6 6l12 12"/>',
-    pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-    check: '<path d="M20 6 9 17l-5-5"/>',
-    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v1"/>',
-    arrow: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
-    unlink: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/><line x1="4" y1="4" x2="20" y2="20"/>'
+  const ICONS = {
+    copy: [
+      ['rect', { x: '9', y: '9', width: '11', height: '11', rx: '2' }],
+      ['path', { d: 'M5 15V5a2 2 0 0 1 2-2h10' }],
+    ],
+    close: [['path', { d: 'M18 6 6 18M6 6l12 12' }]],
+    pencil: [
+      ['path', { d: 'M12 20h9' }],
+      ['path', { d: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z' }],
+    ],
+    check: [['path', { d: 'M20 6 9 17l-5-5' }]],
+    undo: [
+      ['path', { d: 'M9 14 4 9l5-5' }],
+      ['path', { d: 'M4 9h10a6 6 0 0 1 6 6v1' }],
+    ],
   };
 
-  var state = {
-    scenario: 0,
-    customUrl: null,
-    open: true,
-    expanded: false,
-    baseUrl: '',
-    segments: [],
-    bindings: [],
-    editing: null,
-    draft: '',
-    originals: new Map(),
-    toastTimer: null
-  };
+  function getViewerCss() {
+    return `
+      :host {
+        all: initial;
+        --uv-surface: #ffffff;
+        --uv-subtle: #f5f5f5;
+        --uv-hover: #ebebeb;
+        --uv-border: #e5e5e5;
+        --uv-hairline: #ececec;
+        --uv-ink: #171717;
+        --uv-secondary: #525252;
+        --uv-muted: #737373;
+        --uv-primary-bg: #171717;
+        --uv-primary-fg: #ffffff;
+        --uv-primary-hover: #000000;
+        --uv-dirty-bg: rgba(180, 83, 9, 0.06);
+        --uv-dirty-hover: rgba(180, 83, 9, 0.10);
+        --uv-dirty-ink: #b45309;
+        --uv-error: #dc2626;
+        --uv-scrim: rgba(0, 0, 0, 0.24);
+        --uv-shadow: 0 12px 32px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06);
+        color-scheme: light;
+        font-family: ${FONT_SANS};
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--uv-ink);
+        -webkit-font-smoothing: antialiased;
+      }
 
-  function $(sel, root) {
-    return (root || document).querySelector(sel);
+      :host([data-theme="dark"]) {
+        --uv-surface: #141415;
+        --uv-subtle: #1d1d1f;
+        --uv-hover: #27272a;
+        --uv-border: #2a2a2d;
+        --uv-hairline: #232326;
+        --uv-ink: #ededed;
+        --uv-secondary: #a1a1a6;
+        --uv-muted: #85858b;
+        --uv-primary-bg: #ededed;
+        --uv-primary-fg: #141415;
+        --uv-primary-hover: #ffffff;
+        --uv-dirty-bg: rgba(245, 158, 11, 0.10);
+        --uv-dirty-hover: rgba(245, 158, 11, 0.15);
+        --uv-dirty-ink: #f59e0b;
+        --uv-error: #dc2626;
+        --uv-scrim: rgba(0, 0, 0, 0.48);
+        --uv-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+        color-scheme: dark;
+      }
+
+      *, *::before, *::after { box-sizing: border-box; }
+      button, input { font-family: inherit; color: inherit; margin: 0; }
+
+      .uv-scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483645;
+        background: var(--uv-scrim);
+        pointer-events: auto;
+        animation: uv-fade 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .uv-popup {
+        position: fixed;
+        top: max(60px, 10vh);
+        left: 0;
+        right: 0;
+        margin: 0 auto;
+        width: min(640px, calc(100vw - 32px));
+        max-height: calc(100vh - 160px);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        z-index: 2147483646;
+        background: var(--uv-surface);
+        border: 1px solid var(--uv-border);
+        border-radius: 12px;
+        box-shadow: var(--uv-shadow);
+        color: var(--uv-ink);
+        text-align: left;
+        animation: uv-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .uv-header { flex: none; padding: 12px 16px; border-bottom: 1px solid var(--uv-hairline); }
+      .uv-head-top { display: flex; align-items: center; gap: 8px; }
+      .uv-title { flex: 1; margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--uv-ink); }
+
+      .uv-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--uv-secondary);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .uv-btn:hover { background: var(--uv-subtle); color: var(--uv-ink); }
+      .uv-btn-primary { background: var(--uv-primary-bg); color: var(--uv-primary-fg); }
+      .uv-btn-primary:hover { background: var(--uv-primary-hover); color: var(--uv-primary-fg); }
+
+      .uv-icon-btn {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--uv-muted);
+        cursor: pointer;
+        transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .uv-icon-btn:hover { background: var(--uv-hover); color: var(--uv-ink); }
+
+      .uv-url-box {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: var(--uv-subtle);
+      }
+
+      .uv-url-text {
+        display: block;
+        font-family: ${FONT_MONO};
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--uv-secondary);
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        max-height: 112px;
+        overflow-y: auto;
+      }
+
+      .uv-body { flex: 1 1 auto; min-height: 0; padding: 8px; overflow-y: auto; }
+      .uv-rows { display: flex; flex-direction: column; gap: 2px; }
+
+      .uv-seg-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 6px 8px 4px; }
+      .uv-hash-prefix { flex: none; font-family: ${FONT_MONO}; font-size: 12px; font-weight: 400; color: var(--uv-muted); }
+      .uv-host { flex: 0 1 auto; min-width: 0; font-family: ${FONT_MONO}; font-size: 12px; font-weight: 500; color: var(--uv-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .uv-path { flex: 1 1 auto; min-width: 0; font-family: ${FONT_MONO}; font-size: 12px; font-weight: 400; color: var(--uv-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+      .uv-branch { margin: 6px 0 4px 12px; padding-left: 12px; border-left: 1px solid var(--uv-hairline); }
+
+      .uv-row {
+        display: grid;
+        grid-template-columns: 12px minmax(88px, 140px) minmax(0, 1fr) 28px;
+        align-items: start;
+        gap: 4px;
+        padding: 4px 6px;
+        border-radius: 6px;
+        transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .uv-row:not([data-editing="true"]):hover { background: var(--uv-subtle); }
+      .uv-row[data-dirty="true"]:not([data-editing="true"]) { background: var(--uv-dirty-bg); }
+      .uv-row[data-dirty="true"]:not([data-editing="true"]):hover { background: var(--uv-dirty-hover); }
+
+      .uv-gutter { display: flex; align-items: center; justify-content: center; height: 28px; }
+      .uv-dirty-dot { display: none; width: 5px; height: 5px; border-radius: 50%; background: var(--uv-dirty-ink); }
+      .uv-row[data-dirty="true"] .uv-dirty-dot { display: block; }
+
+      .uv-key {
+        min-width: 0;
+        min-height: 28px;
+        padding: 4px 6px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--uv-secondary);
+        font-size: 13px;
+        font-weight: 400;
+        line-height: 20px;
+        text-align: left;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .uv-val {
+        min-width: 0;
+        min-height: 28px;
+        padding: 4px 6px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--uv-ink);
+        font-family: ${FONT_MONO};
+        font-size: 13px;
+        font-weight: 400;
+        line-height: 20px;
+        text-align: left;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+      }
+
+      .uv-edit-btn { opacity: 0.45; }
+      .uv-row:hover .uv-edit-btn, .uv-row:focus-within .uv-edit-btn, .uv-edit-btn:hover { opacity: 1; }
+      .uv-row[data-editing="true"] .uv-edit-btn { display: none; }
+
+      .uv-edit-box { grid-column: 3 / 5; display: flex; align-items: center; gap: 4px; min-width: 0; }
+      .uv-input {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 28px;
+        padding: 0 8px;
+        border: 1px solid var(--uv-ink);
+        border-radius: 6px;
+        background: var(--uv-surface);
+        color: var(--uv-ink);
+        font-family: ${FONT_MONO};
+        font-size: 13px;
+        line-height: 20px;
+        outline: none;
+      }
+
+      .uv-key-input {
+        width: 100%;
+        padding: 0 6px;
+        font-family: inherit;
+      }
+
+      .uv-empty { padding: 36px 16px; text-align: center; font-size: 13px; font-weight: 400; color: var(--uv-muted); }
+
+      .uv-footer {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 16px;
+        border-top: 1px solid var(--uv-hairline);
+      }
+
+      .uv-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; color: var(--uv-muted); }
+      .uv-sep { color: var(--uv-muted); opacity: 0.6; }
+      .uv-kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 4px;
+        border: 1px solid var(--uv-border);
+        border-radius: 4px;
+        background: var(--uv-subtle);
+        font-family: ${FONT_MONO};
+        font-size: 11px;
+        line-height: 1;
+        color: var(--uv-secondary);
+      }
+
+      .uv-dirty-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--uv-dirty-ink); font-variant-numeric: tabular-nums; }
+      .uv-dirty-status .uv-dirty-dot { display: block; }
+      .uv-footer-actions { display: inline-flex; align-items: center; gap: 6px; }
+
+      .uv-toast {
+        position: absolute;
+        left: 50%;
+        bottom: 52px;
+        transform: translateX(-50%);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        background: var(--uv-ink);
+        color: var(--uv-surface);
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        pointer-events: none;
+        z-index: 1;
+        animation: uv-toast-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .uv-toast[data-error="true"] { background: var(--uv-error); color: #ffffff; }
+      .uv-popup button:focus-visible { outline: 2px solid var(--uv-ink); outline-offset: 2px; }
+      .uv-input:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--uv-ink); }
+      .uv-key:focus-visible, .uv-val:focus-visible { outline-offset: -2px; }
+
+      @keyframes uv-fade { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes uv-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+      @keyframes uv-toast-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+      @media (max-width: 480px) {
+        .uv-popup { top: 56px; width: calc(100vw - 16px); max-height: calc(100vh - 136px); }
+        .uv-row { grid-template-columns: 12px minmax(64px, 96px) minmax(0, 1fr) 28px; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .uv-scrim, .uv-popup, .uv-toast { animation: none; }
+        .uv-btn, .uv-icon-btn, .uv-row { transition: none; }
+      }
+    `;
   }
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined && text !== null) node.textContent = text;
-    return node;
+  let scenarioIndex = 0;
+  let activeSession = null;
+  let theme = 'light';
+
+  function createEl(tag, className, props) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (props) Object.assign(el, props);
+    return el;
   }
 
-  function clear(node) {
-    while (node.firstChild) node.removeChild(node.firstChild);
+  function createIcon(name, size, strokeWidth) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', String(strokeWidth));
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const [tag, attrs] of ICONS[name]) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      svg.appendChild(node);
+    }
+    return svg;
   }
 
-  function icon(name, size, stroke) {
-    var wrap = el('span', 'pv-ic');
-    wrap.setAttribute('aria-hidden', 'true');
-    wrap.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + stroke + '" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
-    return wrap;
+  function createText(tag, className, content) {
+    return createEl(tag, className, { textContent: content });
   }
 
   function decodeSafe(value) {
-    try {
-      return decodeURIComponent(value);
-    } catch (err) {
-      return value;
-    }
+    try { return decodeURIComponent(value); } catch { return value; }
   }
 
-  // ==================== URL 解析与重建（与用户脚本同逻辑） ====================
   function parseUrl(url) {
     if (typeof url !== 'string' || !url) return [];
-    var segments = [];
-    var parts = url.split('#');
-    for (var i = 0; i < parts.length; i += 1) {
-      var part = parts[i];
+    const segments = [];
+    for (const part of url.split('#')) {
       if (!part) continue;
-      var q = part.indexOf('?');
-      var host = q === -1 ? part : part.slice(0, q);
-      var queryString = q === -1 ? '' : part.slice(q + 1);
-      var params = [];
+      const [host, ...queryParts] = part.split('?');
+      const queryString = queryParts.join('?');
+      const params = [];
       if (queryString) {
-        var search = new URLSearchParams(queryString);
-        search.forEach(function (value, key) {
-          var param = { key: key, value: value };
-          var hashIndex = value.indexOf('#');
+        for (const [key, value] of new URLSearchParams(queryString).entries()) {
+          const param = { key, value };
+          const hashIndex = value.indexOf('#');
           if (hashIndex !== -1 && /^(https?:\/\/|\/)/.test(value)) {
             param.value = value.slice(0, hashIndex);
             param.hashSegments = parseUrl(value.slice(hashIndex + 1));
           }
           params.push(param);
-        });
+        }
       }
-      segments.push({ host: host, params: params });
+      segments.push({ host, params });
     }
     return segments;
   }
 
-  function buildUrl(baseUrl, segments) {
-    var url = new URL(baseUrl);
-    var main = segments[0];
-    var hashSegments = segments.slice(1);
-    if (main && main.params.length > 0) {
-      url.search = serializeParams(main.params);
-    }
-    if (hashSegments.length > 0) {
-      url.hash = serializeSegments(hashSegments);
-    }
-    return url.toString();
-  }
-
   function serializeParams(params) {
-    var query = new URLSearchParams();
-    for (var i = 0; i < params.length; i += 1) {
-      var param = params[i];
-      var value = param.value + (param.hashSegments ? '#' + serializeSegments(param.hashSegments) : '');
-      query.append(param.key, value);
+    const query = new URLSearchParams();
+    for (const param of params) {
+      query.append(param.key, param.value + (param.hashSegments ? '#' + serializeSegments(param.hashSegments) : ''));
     }
     return query.toString();
   }
 
   function serializeSegments(segments) {
-    return segments.map(function (segment) {
-      var query = serializeParams(segment.params);
-      return segment.host + (query ? '?' + query : '');
+    return segments.map((seg) => {
+      const q = serializeParams(seg.params);
+      return seg.host + (q ? '?' + q : '');
     }).join('#');
+  }
+
+  function buildUrl(baseUrl, segments) {
+    const url = new URL(baseUrl);
+    const [main, ...hashSegments] = segments;
+    if (main && main.params.length > 0) url.search = serializeParams(main.params);
+    if (hashSegments.length > 0) url.hash = serializeSegments(hashSegments);
+    return url.toString();
   }
 
   function splitHostPath(host) {
     if (typeof host !== 'string' || !host) return { host: host || '', path: '' };
     if (/^(https?:)?\/\//i.test(host)) {
       try {
-        var url = new URL(host, 'https://placeholder.invalid');
+        const url = new URL(host, 'https://placeholder.invalid');
         return { host: url.host, path: url.pathname === '/' ? '' : url.pathname };
-      } catch (err) {
-        return { host: host, path: '' };
+      } catch {
+        return { host, path: '' };
       }
     }
-    return { host: host, path: '' };
+    return { host, path: '' };
   }
 
-  // ==================== 会话 ====================
-  function hasParams() {
-    return state.segments.some(function (segment) {
-      return segment.params.length > 0;
-    });
+  function showSiteToast(message) {
+    const old = document.querySelector('.site-toast');
+    if (old) old.remove();
+    const toast = createText('div', 'site-toast', message);
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 1600);
   }
 
-  function isEmptyState() {
-    return !hasParams() && state.segments.length <= 1;
-  }
-
-  function isDirty(binding) {
-    return binding.param.value !== binding.original;
-  }
-
-  function dirtyCount() {
-    return state.bindings.filter(isDirty).length;
-  }
-
-  function hasDirty() {
-    return dirtyCount() > 0;
-  }
-
-  function currentUrl() {
-    // 与用户脚本一致：草稿不参与地址展示/复制，只有提交后的值才进 URL
-    return hasDirty() ? buildUrl(state.baseUrl, state.segments) : state.baseUrl;
-  }
-
-  function displayUrl() {
-    return decodeSafe(currentUrl());
-  }
-
-  function openViewer() {
-    state.baseUrl = state.customUrl !== null ? state.customUrl : SCENARIOS[state.scenario].url;
-    state.segments = parseUrl(state.baseUrl);
-    state.bindings = [];
-    state.originals = new Map();
-    state.editing = null;
-    state.draft = '';
-    state.expanded = false;
-    state.open = true;
-    renderPanel('close');
-    refreshControls();
-    updateAddr();
-  }
-
-  function closeViewer() {
-    state.open = false;
-    state.editing = null;
-    renderPanel();
-    refreshControls();
-  }
-
-  function refreshControls() {
-    $('#open-btn').classList.toggle('hidden', state.open);
-  }
-
-  function updateAddr() {
-    var raw = state.customUrl !== null ? state.customUrl : SCENARIOS[state.scenario].url;
-    var addr = $('#addr');
-    addr.textContent = decodeSafe(raw);
-    addr.title = raw;
-  }
-
-  // ==================== 渲染 ====================
-  function renderPanel(focus) {
-    var root = $('#popup-root');
-    clear(root);
-    if (!state.open) return;
-    state.bindings = [];
-
-    var pv = el('section', 'pv');
-    pv.id = 'pv';
-    pv.setAttribute('role', 'dialog');
-    pv.setAttribute('aria-label', '网址参数');
-    pv.appendChild(createHeader());
-    var body = el('div', 'pv-body');
-    renderBody(body);
-    pv.appendChild(body);
-    pv.appendChild(createFooter());
-    root.appendChild(pv);
-
-    if (state.editing) {
-      var input = $('.pv-input', pv);
-      if (input) {
-        setTimeout(function () {
-          input.focus();
-          input.select();
-        }, 0);
+  function showToast(message, isError) {
+    const s = activeSession;
+    if (!s) return;
+    if (s.toastTimer) clearTimeout(s.toastTimer);
+    if (s.toastEl) s.toastEl.remove();
+    const toast = createEl('div', 'uv-toast');
+    toast.setAttribute('role', 'status');
+    if (isError) toast.setAttribute('data-error', 'true');
+    toast.appendChild(createIcon(isError ? 'close' : 'check', 12, 2));
+    toast.appendChild(createText('span', '', message));
+    s.popup.appendChild(toast);
+    s.toastEl = toast;
+    s.toastTimer = setTimeout(() => {
+      toast.remove();
+      if (activeSession === s) {
+        s.toastEl = null;
+        s.toastTimer = null;
       }
-    } else if (focus === 'close') {
-      var close = $('.pv-close', pv);
-      if (close) close.focus();
-    } else if (focus && focus.param) {
-      var binding = findBindingByParam(focus.param);
-      if (binding) binding.valueEl.focus();
-    }
+    }, 1500);
   }
 
-  function createHeader() {
-    var header = el('header', 'pv-header');
-    var top = el('div', 'pv-head-top');
-    var tile = el('span', 'pv-title-icon');
-    tile.appendChild(icon('link', 14, 1.8));
-    top.appendChild(tile);
-    top.appendChild(el('h2', 'pv-title', '网址参数'));
-
-    var close = el('button', 'pv-icon-btn pv-close');
-    close.type = 'button';
-    close.setAttribute('aria-label', '关闭');
-    close.title = '关闭';
-    close.appendChild(icon('close', 16, 1.9));
-    close.addEventListener('click', closeViewer);
-    top.appendChild(close);
-
-    var row = el('div', 'pv-url-row');
-    var toggle = el('button', 'pv-url-toggle');
-    toggle.type = 'button';
-    toggle.setAttribute('aria-expanded', state.expanded ? 'true' : 'false');
-    toggle.setAttribute('aria-label', state.expanded ? '收起完整地址' : '展开完整地址');
-    toggle.title = state.expanded ? '收起完整地址' : '展开完整地址';
-
-    var urlText = el('span', 'pv-url-text' + (state.expanded ? ' expanded' : ''), displayUrl());
-    var chevron = el('span', 'pv-chevron' + (state.expanded ? ' expanded' : ''));
-    chevron.appendChild(icon('chevron', 14, 1.8));
-    toggle.appendChild(urlText);
-    toggle.appendChild(chevron);
-    toggle.addEventListener('click', function () {
-      state.expanded = !state.expanded;
-      urlText.classList.toggle('expanded', state.expanded);
-      chevron.classList.toggle('expanded', state.expanded);
-      toggle.setAttribute('aria-expanded', state.expanded ? 'true' : 'false');
-      toggle.setAttribute('aria-label', state.expanded ? '收起完整地址' : '展开完整地址');
-      toggle.title = state.expanded ? '收起完整地址' : '展开完整地址';
-    });
-
-    var copy = el('button', 'pv-copy-btn');
-    copy.type = 'button';
-    copy.setAttribute('aria-label', '复制完整地址');
-    copy.title = '复制完整地址';
-    copy.appendChild(icon('copy', 15, 1.8));
-    copy.addEventListener('click', function () {
-      copyText(currentUrl(), '已复制地址');
-    });
-
-    row.appendChild(toggle);
-    row.appendChild(copy);
-    header.appendChild(top);
-    header.appendChild(row);
-    if (isEmptyState()) header.style.borderBottom = '1px solid var(--pv-hairline)';
-    return header;
+  function isToggleShortcut(event) {
+    return Boolean(event && event.ctrlKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'u');
   }
 
-  function createSectionLabel(label) {
-    var row = el('div', 'pv-section');
-    row.appendChild(el('span', 'pv-section-text', label));
-    row.appendChild(el('span', 'pv-hairline'));
-    return row;
+  function isSuppressedEnterClick(event) {
+    return Boolean(activeSession && event && event.detail === 0 && Date.now() < activeSession.ignoreSyntheticClickUntil);
   }
 
-  function createSegmentHeader(segment, level) {
-    var head = el('div', 'pv-seg-head');
-    var dot = el('span', 'pv-seg-dot pv-dot-' + Math.min(level, 3));
-    head.appendChild(dot);
-    var parts = splitHostPath(segment.host);
-    head.appendChild(el('span', 'pv-host', parts.host));
-    if (parts.path) head.appendChild(el('span', 'pv-path', parts.path));
-    head.appendChild(el('span', 'pv-chip', segment.params.length ? segment.params.length + ' 个参数' : '无参数'));
-    return head;
-  }
-
-  function createCard(level) {
-    var depth = Math.min(level, 3);
-    var card = el('div', 'pv-card pv-depth-' + depth);
-    var node = el('span', 'pv-card-node', '#');
-    node.setAttribute('aria-hidden', 'true');
-    card.appendChild(node);
-    return card;
-  }
-
-  function renderSegmentContent(container, segment, level) {
-    container.appendChild(createSegmentHeader(segment, level));
-    if (segment.params.length === 0) return;
-    var isRoot = level === 0;
-    var rows = el('div', isRoot ? 'pv-rows' : 'pv-card-rows');
-    container.appendChild(rows);
-    for (var i = 0; i < segment.params.length; i += 1) {
-      createRow(rows, segment.params[i], level);
-    }
-  }
-
-  function createChainCard(segments, level) {
-    var card = createCard(level);
-    renderSegmentContent(card, segments[0], level);
-    if (segments.length > 1) {
-      card.appendChild(createChainCard(segments.slice(1), level + 1));
-    }
-    return card;
-  }
-
-  function createRow(container, param, level) {
-    var row = el('div', 'pv-row');
-    if (state.editing === param) row.classList.add('editing');
-    var gutter = el('span', 'pv-gutter');
-    gutter.appendChild(el('span', 'pv-dirty-dot'));
-    row.appendChild(gutter);
-
-    var key = el('button', 'pv-key', param.key);
-    key.type = 'button';
-    key.setAttribute('aria-label', '复制键名 ' + param.key);
-    key.title = '复制键名';
-    key.addEventListener('click', function () {
-      copyText(param.key, '已复制键名');
-    });
-    row.appendChild(key);
-
-    if (!state.originals.has(param)) state.originals.set(param, param.value);
-    var binding = {
-      param: param,
-      original: state.originals.get(param),
-      keyEl: key,
-      valueEl: null,
-      pencilEl: null
-    };
-
-    if (state.editing === param) {
-      var input = el('input', 'pv-input');
-      input.type = 'text';
-      input.value = state.draft;
-      input.setAttribute('aria-label', '编辑 ' + param.key);
-      input.addEventListener('input', function () {
-        state.draft = input.value;
-      });
-      input.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          commitEdit();
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          cancelEdit();
-        }
-      });
-      row.appendChild(input);
-
-      var save = el('button', 'pv-mini');
-      save.type = 'button';
-      save.setAttribute('aria-label', '保存修改');
-      save.title = '保存（Enter）';
-      save.appendChild(icon('check', 14, 2));
-      save.addEventListener('click', commitEdit);
-      row.appendChild(save);
-
-      var cancel = el('button', 'pv-mini muted');
-      cancel.type = 'button';
-      cancel.setAttribute('aria-label', '取消修改');
-      cancel.title = '取消（Esc）';
-      cancel.appendChild(icon('close', 14, 1.8));
-      cancel.addEventListener('click', cancelEdit);
-      row.appendChild(cancel);
-    } else {
-      var value = el('button', 'pv-val', param.value);
-      value.type = 'button';
-      value.setAttribute('aria-label', '复制值 ' + param.value);
-      value.title = '复制值';
-      value.addEventListener('click', function () {
-        copyText(param.value, '已复制值');
-      });
-      row.appendChild(value);
-      binding.valueEl = value;
-
-      var pencil = el('button', 'pv-pencil');
-      pencil.type = 'button';
-      pencil.setAttribute('aria-label', '编辑 ' + param.key);
-      pencil.title = '编辑值';
-      pencil.appendChild(icon('pencil', 14, 1.7));
-      pencil.addEventListener('click', function () {
-        startEdit(param);
-      });
-      row.appendChild(pencil);
-      binding.pencilEl = pencil;
-    }
-
-    if (binding.original !== param.value) row.classList.add('dirty');
-    state.bindings.push(binding);
-    container.appendChild(row);
-
-    if (param.hashSegments && param.hashSegments.length > 0) {
-      container.appendChild(createChainCard(param.hashSegments, level + 1));
-    }
-    return binding;
-  }
-
-  function renderBody(body) {
-    if (isEmptyState()) {
-      renderEmpty(body);
-      return;
-    }
-    if (state.segments.length === 1) {
-      body.appendChild(createSectionLabel('查询参数'));
-      var rows = el('div', 'pv-rows');
-      body.appendChild(rows);
-      for (var i = 0; i < state.segments[0].params.length; i += 1) {
-        createRow(rows, state.segments[0].params[i], 0);
-      }
-      return;
-    }
-    body.appendChild(createSectionLabel('路由与参数'));
-    var wrap = el('div', 'pv-root-seg');
-    body.appendChild(wrap);
-    renderSegmentContent(wrap, state.segments[0], 0);
-    body.appendChild(createChainCard(state.segments.slice(1), 1));
-  }
-
-  function renderEmpty(body) {
-    var wrap = el('div', 'pv-empty');
-    var tile = el('div', 'pv-empty-tile');
-    tile.setAttribute('aria-hidden', 'true');
-    tile.appendChild(icon('unlink', 20, 1.7));
-    wrap.appendChild(tile);
-    wrap.appendChild(el('div', 'pv-empty-title', '这个地址没有查询参数'));
-    var desc = el('div', 'pv-empty-desc');
-    desc.appendChild(document.createTextNode('地址中不含 '));
-    desc.appendChild(el('span', 'pv-mono', '?'));
-    desc.appendChild(document.createTextNode(' 参数或 '));
-    desc.appendChild(el('span', 'pv-mono', '#'));
-    desc.appendChild(document.createTextNode(' 路由段'));
-    wrap.appendChild(desc);
-    body.appendChild(wrap);
-  }
-
-  function createFooter() {
-    var count = dirtyCount();
-    if (count > 0) {
-      var footer = el('footer', 'pv-footer dirty');
-      var chip = el('span', 'pv-dirty-chip');
-      chip.appendChild(el('span', 'pv-dirty-dot'));
-      chip.appendChild(document.createTextNode(count + ' 处修改'));
-      footer.appendChild(chip);
-      footer.appendChild(el('span', 'pv-spacer'));
-
-      var revert = el('button', 'pv-btn pv-btn-ghost');
-      revert.type = 'button';
-      revert.appendChild(icon('undo', 13, 1.8));
-      revert.appendChild(document.createTextNode('还原'));
-      revert.addEventListener('click', revertAll);
-      footer.appendChild(revert);
-
-      var apply = el('button', 'pv-btn pv-btn-primary');
-      apply.type = 'button';
-      apply.appendChild(document.createTextNode('应用并跳转'));
-      apply.appendChild(icon('arrow', 13, 1.8));
-      apply.addEventListener('click', applyChanges);
-      footer.appendChild(apply);
-      return footer;
-    }
-
-    var clean = el('footer', 'pv-footer spread');
-    var left = el('span', 'pv-hint');
-    var right = el('span', 'pv-hint');
-    if (isEmptyState()) {
-      left.appendChild(el('kbd', 'pv-kbd', 'Ctrl'));
-      left.appendChild(el('span', 'pv-sep', '+'));
-      left.appendChild(el('kbd', 'pv-kbd', 'U'));
-      left.appendChild(document.createTextNode('开关'));
-    } else if (state.segments.length > 1) {
-      left.appendChild(document.createTextNode('按 # 逐级缩进'));
-      left.appendChild(el('span', 'pv-sep', '·'));
-      left.appendChild(document.createTextNode('单击复制'));
-    } else {
-      left.appendChild(document.createTextNode('单击复制'));
-      left.appendChild(el('span', 'pv-sep', '·'));
-      left.appendChild(el('kbd', 'pv-kbd', 'E'));
-      left.appendChild(document.createTextNode('编辑'));
-    }
-    right.appendChild(el('kbd', 'pv-kbd', 'Esc'));
-    right.appendChild(document.createTextNode('关闭'));
-    clean.appendChild(left);
-    clean.appendChild(right);
-    return clean;
-  }
-
-  // ==================== 编辑 ====================
-  function findBindingByParam(param) {
-    for (var i = 0; i < state.bindings.length; i += 1) {
-      if (state.bindings[i].param === param) return state.bindings[i];
-    }
-    return null;
-  }
-
-  function findBindingByEl(target) {
-    for (var i = 0; i < state.bindings.length; i += 1) {
-      var b = state.bindings[i];
-      if (b.keyEl === target || b.valueEl === target || b.pencilEl === target) return b;
-    }
-    return null;
-  }
-
-  function startEdit(param) {
-    if (state.editing && state.editing !== param) {
-      commitEdit();
-    }
-    state.editing = param;
-    state.draft = param.value;
-    renderPanel();
-  }
-
-  function commitEdit() {
-    if (!state.editing) return;
-    var param = state.editing;
-    param.value = state.draft;
-    state.editing = null;
-    renderPanel({ param: param });
-  }
-
-  function cancelEdit() {
-    if (!state.editing) return;
-    var param = state.editing;
-    state.editing = null;
-    renderPanel({ param: param });
-  }
-
-  function revertAll() {
-    state.editing = null;
-    for (var i = 0; i < state.bindings.length; i += 1) {
-      state.bindings[i].param.value = state.bindings[i].original;
-    }
-    renderPanel('close');
-  }
-
-  function applyChanges() {
-    if (state.editing) {
-      state.editing.value = state.draft;
-      state.editing = null;
-    }
-    var next = buildUrl(state.baseUrl, state.segments);
-    state.customUrl = next;
-    state.open = false;
-    renderPanel();
-    refreshControls();
-    updateAddr();
-    siteToast('已应用 · 模拟导航');
-  }
-
-  // ==================== 复制 / toast ====================
-  function copyText(text, message) {
-    function done() {
-      showToast(message);
-    }
-    function fail() {
-      showToast('复制失败', true);
-    }
+  function copyTextToClipboard(value) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, fail);
-      return;
+      return navigator.clipboard.writeText(value);
     }
-    var area = document.createElement('textarea');
-    area.value = text;
+    const area = document.createElement('textarea');
+    area.value = value;
     area.style.position = 'fixed';
     area.style.opacity = '0';
+    area.style.pointerEvents = 'none';
     document.body.appendChild(area);
+    area.focus();
     area.select();
     try {
-      if (document.execCommand('copy')) done();
-      else fail();
+      return document.execCommand('copy')
+        ? Promise.resolve()
+        : Promise.reject(new Error('复制失败'));
     } catch (err) {
-      fail();
+      return Promise.reject(err);
     } finally {
       area.remove();
     }
   }
 
-  function showToast(message, isError) {
-    var pv = $('#pv');
-    if (!pv) return;
-    if (state.toastTimer) clearTimeout(state.toastTimer);
-    var old = $('.pv-toast', pv);
-    if (old) old.remove();
-    var toast = el('div', 'pv-toast' + (isError ? ' error' : ''));
-    toast.setAttribute('role', 'status');
-    toast.appendChild(icon(isError ? 'close' : 'check', 12, isError ? 1.9 : 2.6));
-    toast.appendChild(document.createTextNode(message));
-    pv.appendChild(toast);
-    state.toastTimer = setTimeout(function () {
-      toast.remove();
-      state.toastTimer = null;
-    }, 1500);
+  function copy(value, message) {
+    copyTextToClipboard(value).then(
+      () => showToast(message, false),
+      () => showToast('复制失败', true)
+    );
   }
 
-  function siteToast(message) {
-    var old = $('.site-toast');
-    if (old) old.remove();
-    var toast = el('div', 'site-toast', message);
-    document.body.appendChild(toast);
-    setTimeout(function () {
-      toast.remove();
-    }, 1800);
+  function isDirty(binding) { return binding.param.key !== binding.originalKey || binding.param.value !== binding.originalValue; }
+  function dirtyCount() { return activeSession ? activeSession.bindings.filter(isDirty).length : 0; }
+  function hasParams() { return Boolean(activeSession && activeSession.segments.some((s) => s.params.length > 0)); }
+  function isEmptyState() { return Boolean(activeSession) && !hasParams() && activeSession.segments.length <= 1; }
+  function currentUrl() { return activeSession ? (dirtyCount() > 0 ? buildUrl(activeSession.baseUrl, activeSession.segments) : activeSession.baseUrl) : ''; }
+
+  function updateUrl() {
+    if (activeSession && activeSession.urlTextEl) {
+      activeSession.urlTextEl.textContent = decodeSafe(currentUrl());
+    }
   }
 
-  // ==================== 主题 / 场景 ====================
-  function setTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    $('#theme-btn').textContent = theme === 'dark' ? '亮色' : '暗色';
+  function updateRow(binding) {
+    if (isDirty(binding)) binding.row.setAttribute('data-dirty', 'true');
+    else binding.row.removeAttribute('data-dirty');
+    binding.keyBtn.textContent = binding.param.key;
+    binding.keyBtn.title = binding.param.key;
+    binding.keyBtn.setAttribute('aria-label', '复制键名 ' + binding.param.key);
+    binding.valueBtn.textContent = binding.param.value;
+    binding.valueBtn.title = binding.param.value;
+    binding.valueBtn.setAttribute('aria-label', '复制值 ' + binding.param.value);
+    binding.editBtn.setAttribute('aria-label', '编辑 ' + binding.param.key);
   }
 
-  function currentTheme() {
-    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  function finishEdit(keepValue, focusField) {
+    const session = activeSession;
+    if (!session || !session.editing) return false;
+    const { binding, keyInput, valInput, editBox } = session.editing;
+    if (keepValue) {
+      if (keyInput.value.trim() === '' && keyInput.value !== binding.param.key) {
+        showToast('键名不能为空', true);
+        keyInput.focus();
+        return false;
+      }
+      binding.param.key = keyInput.value;
+      binding.param.value = valInput.value;
+    }
+    keyInput.replaceWith(binding.keyBtn);
+    editBox.replaceWith(binding.valueBtn);
+    binding.row.removeAttribute('data-editing');
+    session.editing = null;
+    updateRow(binding);
+    const restoreBtn = focusField === 'key' ? binding.keyBtn : binding.valueBtn;
+    restoreBtn.focus();
+    return true;
   }
 
-  function buildScenarios() {
-    var select = $('#scenario');
-    SCENARIOS.forEach(function (item, index) {
-      var option = document.createElement('option');
-      option.value = String(index);
-      option.textContent = item.label;
-      select.appendChild(option);
-    });
-    select.addEventListener('change', function () {
-      state.scenario = Number(select.value);
-      state.customUrl = null;
-      state.open = true;
-      openViewer();
-    });
+  function commitEdit(fromEnter, focusField) {
+    const session = activeSession;
+    if (!session || !session.editing) return true;
+    // Enter 提交后焦点立即落回按钮，需屏蔽浏览器随后派发的合成 click（detail === 0）。
+    if (fromEnter) session.ignoreSyntheticClickUntil = Date.now() + 200;
+    if (!finishEdit(true, focusField)) return false;
+    updateUrl();
+    updateFooter();
+    return true;
   }
 
-  // ==================== 键盘 / 外部点击 ====================
-  document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') {
-      if (!state.open) return;
+  function cancelEdit(focusField) {
+    if (!activeSession || !activeSession.editing) return;
+    finishEdit(false, focusField);
+    updateUrl();
+  }
+
+  function handleEditInputKeydown(event, field) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter') {
       event.preventDefault();
-      if (state.editing) cancelEdit();
-      else closeViewer();
+      commitEdit(true, field);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelEdit(field);
+    }
+  }
+
+  function beginEdit(binding, focusField) {
+    const session = activeSession;
+    if (!session) return;
+    if (session.editing && session.editing.binding === binding) return;
+    if (session.editing && !commitEdit(false, 'value')) return;
+
+    binding.row.setAttribute('data-editing', 'true');
+
+    const keyInput = createEl('input', 'uv-input uv-key-input', { type: 'text', value: binding.param.key });
+    keyInput.setAttribute('aria-label', '编辑键名 ' + binding.param.key);
+    keyInput.onkeydown = (event) => handleEditInputKeydown(event, 'key');
+
+    const editBox = createEl('div', 'uv-edit-box');
+    const valInput = createEl('input', 'uv-input uv-val-input', { type: 'text', value: binding.param.value });
+    valInput.setAttribute('aria-label', '编辑值 ' + binding.param.key);
+    valInput.onkeydown = (event) => handleEditInputKeydown(event, 'value');
+
+    const saveBtn = createEl('button', 'uv-icon-btn', { type: 'button', title: '保存（Enter）' });
+    saveBtn.setAttribute('aria-label', '保存修改');
+    saveBtn.appendChild(createIcon('check', 14, 2));
+    saveBtn.onclick = () => commitEdit(false, 'value');
+
+    const cancelBtn = createEl('button', 'uv-icon-btn', { type: 'button', title: '取消（Esc）' });
+    cancelBtn.setAttribute('aria-label', '取消修改');
+    cancelBtn.appendChild(createIcon('close', 14, 1.8));
+    cancelBtn.onclick = () => cancelEdit('value');
+
+    editBox.appendChild(valInput);
+    editBox.appendChild(saveBtn);
+    editBox.appendChild(cancelBtn);
+    session.editing = { binding, keyInput, valInput, editBox };
+    binding.keyBtn.replaceWith(keyInput);
+    binding.valueBtn.replaceWith(editBox);
+    const targetInput = focusField === 'key' ? keyInput : valInput;
+    targetInput.focus();
+    targetInput.select();
+  }
+
+  function findBinding(target) {
+    if (!activeSession) return null;
+    for (const binding of activeSession.bindings) {
+      if (binding.keyBtn === target || binding.valueBtn === target || binding.editBtn === target) return binding;
+    }
+    return null;
+  }
+
+  function collectFocusable(node, out) {
+    for (const child of node.children) {
+      const tag = child.tagName ? child.tagName.toUpperCase() : '';
+      if (
+        (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') &&
+        !child.disabled &&
+        child.tabIndex !== -1 &&
+        child.offsetParent !== null
+      ) {
+        out.push(child);
+      }
+      collectFocusable(child, out);
+    }
+  }
+
+  function trapTab(event) {
+    const session = activeSession;
+    if (!session || !session.popup) return;
+    const focusables = [];
+    collectFocusable(session.popup, focusables);
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const current = session.shadow.activeElement;
+    const outside = !current || !session.popup.contains(current);
+
+    if (event.shiftKey) {
+      if (current === first || outside) {
+        event.preventDefault();
+        last.focus();
+      }
       return;
     }
-    if (event.ctrlKey && event.key.toLowerCase() === 'u') {
+    if (current === last || outside) {
       event.preventDefault();
-      if (state.open) closeViewer();
-      else {
-        state.open = true;
+      first.focus();
+    }
+  }
+
+  function handlePopupKeydown(event) {
+    const session = activeSession;
+    if (!session || !session.popup) return;
+    const target = event.target;
+
+    if (event.key === 'Tab') {
+      trapTab(event);
+      return;
+    }
+
+    if (event.key === 'Escape' && session.editing) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelEdit('value');
+      return;
+    }
+
+    if (target && target.tagName && target.tagName.toLowerCase() === 'input') return;
+
+    const binding = findBinding(target);
+    if (!binding) return;
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const index = session.bindings.indexOf(binding);
+      const total = session.bindings.length;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = session.bindings[(index + step + total) % total];
+      next.valueBtn.focus();
+      return;
+    }
+
+    if ((event.key === 'e' || event.key === 'E') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      beginEdit(binding, target === binding.keyBtn ? 'key' : 'value');
+    }
+  }
+
+  function revertAll() {
+    const session = activeSession;
+    if (!session) return;
+    if (session.editing) cancelEdit('value');
+    for (const binding of session.bindings) {
+      binding.param.key = binding.originalKey;
+      binding.param.value = binding.originalValue;
+      updateRow(binding);
+    }
+    updateUrl();
+    updateFooter();
+  }
+
+  function applyChanges() {
+    const session = activeSession;
+    if (!session) return;
+    if (session.editing && !commitEdit(false, 'value')) return;
+    showSiteToast('已模拟新页面打开：' + decodeSafe(currentUrl()));
+  }
+
+  function createSegmentHeader(segment, isBranch) {
+    const head = createEl('div', 'uv-seg-head');
+    if (isBranch) head.appendChild(createText('span', 'uv-hash-prefix', '#'));
+    const parts = splitHostPath(segment.host);
+    head.appendChild(createText('span', 'uv-host', parts.host));
+    if (parts.path) head.appendChild(createText('span', 'uv-path', parts.path));
+    return head;
+  }
+
+  function createRow(container, param) {
+    const row = createEl('div', 'uv-row');
+    const gutter = createEl('span', 'uv-gutter');
+    gutter.appendChild(createEl('span', 'uv-dirty-dot'));
+    row.appendChild(gutter);
+
+    const keyBtn = createEl('button', 'uv-key', { type: 'button', textContent: param.key, title: param.key });
+    keyBtn.setAttribute('aria-label', '复制键名 ' + param.key);
+    keyBtn.onclick = (event) => {
+      if (isSuppressedEnterClick(event)) return;
+      copy(param.key, '已复制键名');
+    };
+
+    const valueBtn = createEl('button', 'uv-val', { type: 'button', textContent: param.value, title: param.value });
+    valueBtn.setAttribute('aria-label', '复制值 ' + param.value);
+    valueBtn.onclick = (event) => {
+      if (isSuppressedEnterClick(event)) return;
+      copy(param.value, '已复制值');
+    };
+
+    const editBtn = createEl('button', 'uv-icon-btn uv-edit-btn', { type: 'button', title: '编辑键值（E）' });
+    editBtn.setAttribute('aria-label', '编辑 ' + param.key);
+    editBtn.appendChild(createIcon('pencil', 14, 1.7));
+
+    const binding = {
+      param,
+      row,
+      keyBtn,
+      valueBtn,
+      editBtn,
+      originalKey: param.key,
+      originalValue: param.value,
+    };
+    activeSession.bindings.push(binding);
+    editBtn.onclick = () => beginEdit(binding, 'value');
+
+    row.appendChild(keyBtn);
+    row.appendChild(valueBtn);
+    row.appendChild(editBtn);
+    container.appendChild(row);
+
+    if (param.hashSegments && param.hashSegments.length > 0) {
+      renderSegmentTree(container, param.hashSegments, true);
+    }
+  }
+
+  function renderSegmentTree(container, segments, isBranch) {
+    for (let i = 0; i < segments.length; i += 1) {
+      const seg = segments[i];
+      const target = isBranch || i > 0 ? createEl('div', 'uv-branch') : container;
+      if (target !== container) container.appendChild(target);
+      target.appendChild(createSegmentHeader(seg, isBranch || i > 0));
+      if (seg.params.length > 0) {
+        const rows = createEl('div', 'uv-rows');
+        target.appendChild(rows);
+        for (const param of seg.params) createRow(rows, param);
+      }
+    }
+  }
+
+  function buildFooter() {
+    const count = dirtyCount();
+    const footer = createEl('footer', 'uv-footer');
+    if (count > 0) {
+      footer.setAttribute('data-dirty', 'true');
+      const status = createEl('span', 'uv-dirty-status');
+      status.appendChild(createEl('span', 'uv-dirty-dot'));
+      status.appendChild(createText('span', '', count + ' 处修改'));
+      const actions = createEl('div', 'uv-footer-actions');
+      const revertBtn = createEl('button', 'uv-btn', { type: 'button', title: '还原' });
+      revertBtn.setAttribute('aria-label', '还原');
+      revertBtn.appendChild(createIcon('undo', 13, 1.8));
+      revertBtn.appendChild(createText('span', '', '还原'));
+      revertBtn.onclick = revertAll;
+      const applyBtn = createEl('button', 'uv-btn uv-btn-primary', { type: 'button', title: '在新标签页打开修改后的地址' });
+      applyBtn.setAttribute('aria-label', '新页面打开');
+      applyBtn.appendChild(createText('span', '', '新页面打开'));
+      applyBtn.onclick = applyChanges;
+      actions.appendChild(revertBtn);
+      actions.appendChild(applyBtn);
+      footer.appendChild(status);
+      footer.appendChild(actions);
+      return footer;
+    }
+
+    const left = createEl('span', 'uv-hint');
+    if (isEmptyState()) {
+      left.appendChild(createText('kbd', 'uv-kbd', 'Ctrl'));
+      left.appendChild(createText('span', 'uv-sep', '+'));
+      left.appendChild(createText('kbd', 'uv-kbd', 'U'));
+      left.appendChild(createText('span', '', '开关'));
+    } else {
+      left.appendChild(createText('span', '', '单击复制'));
+    }
+    const right = createEl('span', 'uv-hint');
+    right.appendChild(createText('kbd', 'uv-kbd', 'Esc'));
+    right.appendChild(createText('span', '', '关闭'));
+    footer.appendChild(left);
+    footer.appendChild(right);
+    return footer;
+  }
+
+  function updateFooter() {
+    if (!activeSession || !activeSession.footer) return;
+    const next = buildFooter();
+    activeSession.footer.replaceWith(next);
+    activeSession.footer = next;
+  }
+
+  function closeViewer(shouldRestoreFocus) {
+    const session = activeSession;
+    if (!session) return;
+    activeSession = null;
+    if (session.toastTimer) clearTimeout(session.toastTimer);
+    session.host.remove();
+    const restoreTarget = session.previousFocus;
+    if (
+      shouldRestoreFocus &&
+      restoreTarget &&
+      typeof restoreTarget.focus === 'function' &&
+      restoreTarget.isConnected !== false
+    ) {
+      restoreTarget.focus();
+    }
+  }
+
+  function openViewer() {
+    closeViewer(false);
+    const previousFocus = document.activeElement;
+    const rawHref = SCENARIOS[scenarioIndex].url;
+    document.getElementById('addr').textContent = rawHref;
+
+    const host = createEl('div', '', { id: HOST_ID });
+    host.setAttribute('data-theme', theme);
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.appendChild(createEl('style', '', { textContent: getViewerCss() }));
+
+    const scrim = createEl('div', 'uv-scrim');
+    scrim.onclick = () => closeViewer(false);
+    shadow.appendChild(scrim);
+
+    const popup = createEl('section', 'uv-popup', { id: POPUP_ID });
+    popup.setAttribute('role', 'dialog');
+    popup.setAttribute('aria-modal', 'true');
+    popup.setAttribute('aria-label', '网址参数');
+
+    activeSession = {
+      host,
+      shadow,
+      popup,
+      previousFocus,
+      baseUrl: rawHref,
+      segments: parseUrl(rawHref),
+      bindings: [],
+      editing: null,
+      toastTimer: null,
+      toastEl: null,
+      ignoreSyntheticClickUntil: 0,
+      footer: null,
+      urlTextEl: null,
+    };
+
+    const header = createEl('header', 'uv-header');
+    const top = createEl('div', 'uv-head-top');
+    top.appendChild(createText('h2', 'uv-title', '网址参数'));
+    const copyBtn = createEl('button', 'uv-icon-btn', { type: 'button', title: '复制完整地址' });
+    copyBtn.setAttribute('aria-label', '复制地址');
+    copyBtn.appendChild(createIcon('copy', 15, 1.8));
+    copyBtn.onclick = () => copy(currentUrl(), '已复制地址');
+    top.appendChild(copyBtn);
+    const closeBtn = createEl('button', 'uv-icon-btn', { type: 'button', title: '关闭（Esc）' });
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.appendChild(createIcon('close', 16, 1.8));
+    closeBtn.onclick = () => closeViewer(true);
+    top.appendChild(closeBtn);
+
+    const urlBox = createEl('div', 'uv-url-box');
+    const urlText = createText('span', 'uv-url-text', decodeSafe(rawHref));
+    urlBox.appendChild(urlText);
+    activeSession.urlTextEl = urlText;
+
+    header.appendChild(top);
+    header.appendChild(urlBox);
+    popup.appendChild(header);
+
+    const body = createEl('div', 'uv-body');
+    if (isEmptyState()) {
+      body.appendChild(createText('div', 'uv-empty', '当前地址没有查询参数'));
+    } else if (activeSession.segments.length === 1) {
+      const rows = createEl('div', 'uv-rows');
+      body.appendChild(rows);
+      for (const param of activeSession.segments[0].params) createRow(rows, param);
+    } else {
+      renderSegmentTree(body, activeSession.segments, false);
+    }
+    popup.appendChild(body);
+
+    const footer = buildFooter();
+    activeSession.footer = footer;
+    popup.appendChild(footer);
+
+    shadow.appendChild(popup);
+    document.body.appendChild(host);
+    popup.addEventListener('keydown', handlePopupKeydown);
+    closeBtn.focus();
+  }
+
+  function setTheme(nextTheme) {
+    theme = nextTheme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', theme);
+    document.getElementById('theme-btn').textContent = theme === 'dark' ? '亮色' : '暗色';
+    if (activeSession) activeSession.host.setAttribute('data-theme', theme);
+  }
+
+  const params = new URLSearchParams(location.search);
+  const scenarioParam = Number(params.get('scenario'));
+  if (!Number.isNaN(scenarioParam) && SCENARIOS[scenarioParam]) scenarioIndex = scenarioParam;
+  const themeParam = params.get('theme');
+  setTheme(themeParam === 'dark' || themeParam === 'light'
+    ? themeParam
+    : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+
+  const select = document.getElementById('scenario');
+  SCENARIOS.forEach((item, index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = item.label;
+    select.appendChild(option);
+  });
+  select.value = String(scenarioIndex);
+  select.addEventListener('change', () => {
+    scenarioIndex = Number(select.value);
+    openViewer();
+  });
+  document.getElementById('theme-btn').addEventListener('click', () => {
+    setTheme(theme === 'dark' ? 'light' : 'dark');
+  });
+  document.getElementById('open-btn').addEventListener('click', openViewer);
+  document.addEventListener('keydown', (e) => {
+    if (!activeSession) {
+      if (isToggleShortcut(e)) {
+        e.preventDefault();
         openViewer();
       }
       return;
     }
-    if (!state.open) return;
-    var target = event.target;
-    if (target && target.tagName && target.tagName.toLowerCase() === 'input') return;
-    var binding = findBindingByEl(target);
-    if (!binding) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      var index = state.bindings.indexOf(binding);
-      var step = event.key === 'ArrowDown' ? 1 : -1;
-      var next = state.bindings[(index + step + state.bindings.length) % state.bindings.length];
-      if (next.valueEl) next.valueEl.focus();
+    if (e.key === 'Tab' && (!activeSession.shadow.activeElement || !activeSession.popup.contains(activeSession.shadow.activeElement))) {
+      trapTab(e);
       return;
     }
-    if ((event.key === 'e' || event.key === 'E') && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      startEdit(binding.param);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (activeSession.editing) cancelEdit('value');
+      else closeViewer(true);
+      return;
+    }
+    if (isToggleShortcut(e)) {
+      e.preventDefault();
+      closeViewer(true);
     }
   });
 
-  document.addEventListener('click', function (event) {
-    if (!state.open) return;
-    var pv = $('#pv');
-    if (!pv) return;
-    if (event.target && event.target.isConnected === false) return;
-    if (pv.contains(event.target)) return;
-    if ($('#controls').contains(event.target)) return;
-    closeViewer();
-  });
-
-  // ==================== 初始化 ====================
-  function init() {
-    var params = new URLSearchParams(location.search);
-    var scenarioParam = Number(params.get('scenario'));
-    if (!Number.isNaN(scenarioParam) && SCENARIOS[scenarioParam]) state.scenario = scenarioParam;
-    var themeParam = params.get('theme');
-    if (themeParam === 'dark' || themeParam === 'light') setTheme(themeParam);
-    else setTheme(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-
-    buildScenarios();
-    $('#scenario').value = String(state.scenario);
-    $('#theme-btn').addEventListener('click', function () {
-      setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
-    });
-    $('#open-btn').addEventListener('click', function () {
-      state.open = true;
-      openViewer();
-    });
-    $('#controls').addEventListener('click', function (event) {
-      event.stopPropagation();
-    });
-
-    updateAddr();
-    openViewer();
-  }
-
-  init();
+  openViewer();
 })();
 </script>
 </body>
