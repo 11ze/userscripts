@@ -115,6 +115,14 @@ function makeEl(classes = [], tag = 'div') {
       child.parent = el;
       return child;
     },
+    insertBefore(newNode, refNode) {
+      if (!refNode) return el.appendChild(newNode);
+      const index = el.children.indexOf(refNode);
+      if (index === -1) return el.appendChild(newNode);
+      el.children.splice(index, 0, newNode);
+      newNode.parent = el;
+      return newNode;
+    },
     append(child) {
       if (typeof child === 'string') {
         el.children.push({
@@ -256,6 +264,45 @@ function makeDetailInfo(text) {
   return row;
 }
 
+function makeTextListBox(boxClasses, items) {
+  const box = makeEl(['text_list_box', ...boxClasses]);
+  const ul = makeEl(['text_list_item'], 'ul');
+  const lis = [];
+  for (const { title, sub = '' } of items) {
+    const li = makeEl([], 'li');
+    const flex = makeEl(['d-flex', 'position-relative']);
+    const titleWrap = makeEl(['text-truncate']);
+    const a = makeEl([], 'a');
+    a.textContent = title;
+    titleWrap.appendChild(a);
+    flex.appendChild(titleWrap);
+    const subEl = makeEl(['title_sub']);
+    subEl.textContent = sub;
+    flex.appendChild(subEl);
+    li.appendChild(flex);
+    ul.appendChild(li);
+    lis.push({ li, flex, subEl, a });
+  }
+  box.appendChild(ul);
+  return { box, items: lis };
+}
+
+function makeRankItem(no, title, views = '1.0w') {
+  const row = makeEl(['rank_list_item', 'd-flex']);
+  const noEl = makeEl(['rank_list_item_no']);
+  noEl.textContent = String(no);
+  const titleWrap = makeEl(['rank_list_item_title']);
+  const a = makeEl([], 'a');
+  a.textContent = title;
+  titleWrap.appendChild(a);
+  const viewsEl = makeEl(['rank_list_item_views']);
+  viewsEl.textContent = views;
+  row.appendChild(noEl);
+  row.appendChild(titleWrap);
+  row.appendChild(viewsEl);
+  return { row, titleWrap, viewsEl, a };
+}
+
 /**
  * 在指定 location 下加载脚本，返回沙箱（可直接断言 gmStore / hooks）
  * 确认弹窗走 DOM：调 addToBlocked 等异步钩子后用 approveDialog 点「确认」
@@ -268,6 +315,7 @@ function loadScript({
   btnDanger = [],
   doubanCards = [],
   animeEls = [],
+  extraEls = [],
   initialStore = {},
   initialLocal = {},
   setItemThrows = false,
@@ -381,6 +429,7 @@ function loadScript({
   for (const el of btnDanger) sandbox.document.body.appendChild(el);
   for (const li of doubanCards) sandbox.document.body.appendChild(li);
   for (const el of animeEls) sandbox.document.body.appendChild(el);
+  for (const el of extraEls) sandbox.document.body.appendChild(el);
 
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'agedm.user.js' });
@@ -521,11 +570,12 @@ test('门控：非 agedm 域名直接 return，零副作用', () => {
   assert.equal(sandbox.document.body.querySelector('.agedm-11ze-entry'), null);
 });
 
-test('门控：agedm detail 页激活评分展示分支，但不注入 update 功能', () => {
+test('门控：agedm detail 页同时激活评分展示与列表屏蔽功能', () => {
   const { sandbox, observed } = loadScript({ pathname: '/detail/20260346' });
   assert.ok(sandbox.__AGEDM_TEST__.hooks, 'detail 页应暴露钩子');
-  assert.equal(observed.length, 0, '不启动 update 页的 observer');
-  assert.equal(sandbox.document.body.querySelector('.agedm-11ze-entry'), null);
+  assert.equal(observed.length, 1, '启动列表页 observer');
+  assert.ok(sandbox.document.body.querySelector('.agedm-11ze-entry'), '注入入口按钮');
+  assert.ok(sandbox.document.body.querySelector('.agedm-11ze-power'), '注入开关按钮');
 });
 
 test('门控：m.agedm.io hash 路由（pathname 为 /）不激活', () => {
@@ -544,14 +594,42 @@ test('门控：豆瓣非搜索页不激活', () => {
   assert.equal(sandbox.__AGEDM_TEST__.hooks, undefined);
 });
 
-test('门控：agedm play 页激活评分展示分支', () => {
-  const { sandbox } = loadScript({ pathname: '/play/20250181/1/1' });
+test('门控：agedm play 页同时激活评分展示与列表屏蔽功能', () => {
+  const { sandbox, observed } = loadScript({ pathname: '/play/20250181/1/1' });
   assert.ok(sandbox.__AGEDM_TEST__.hooks);
+  assert.equal(observed.length, 1);
+  assert.ok(sandbox.document.body.querySelector('.agedm-11ze-entry'));
+  assert.ok(sandbox.document.body.querySelector('.agedm-11ze-power'));
 });
 
-test('门控：agedm 其他路径（/rank）不激活', () => {
-  const { sandbox } = loadScript({ pathname: '/rank' });
+test('门控：agedm /rank 激活列表屏蔽与浮动开关', () => {
+  const { sandbox, observed } = loadScript({ pathname: '/rank' });
+  assert.ok(sandbox.__AGEDM_TEST__.hooks);
+  assert.equal(observed.length, 1);
+  assert.ok(sandbox.document.body.querySelector('.agedm-11ze-entry'));
+  assert.ok(sandbox.document.body.querySelector('.agedm-11ze-power'));
+});
+
+test('门控：agedm 未指定路径（/catalog）不激活', () => {
+  const { sandbox, observed } = loadScript({ pathname: '/catalog' });
   assert.equal(sandbox.__AGEDM_TEST__.hooks, undefined);
+  assert.equal(observed.length, 0);
+  assert.equal(sandbox.document.body.querySelector('.agedm-11ze-entry'), null);
+});
+
+test('门控：5 类目标页注入相同定位的右缘浮动开关', () => {
+  for (const pathname of ['/', '/update', '/rank', '/detail/20270064', '/play/20270064/1/1']) {
+    const { sandbox } = loadScript({ pathname });
+    const entry = sandbox.document.body.querySelector('.agedm-11ze-entry');
+    const power = sandbox.document.body.querySelector('.agedm-11ze-power');
+    assert.ok(entry, `${pathname} 应有入口按钮`);
+    assert.ok(power, `${pathname} 应有开/关状态钮`);
+    assert.equal(entry.textContent, '屏');
+    const css = sandbox.document.head.children.map((s) => s.textContent).join('\n');
+    assert.match(css, /\.agedm-11ze-entry,\s*\.agedm-11ze-power\s*\{[\s\S]*?right:\s*25px;/, `${pathname} 浮动钮 right 一致`);
+    assert.match(css, /\.agedm-11ze-entry\s*\{[\s\S]*?top:\s*158px;/, `${pathname} 入口钮 top 一致`);
+    assert.match(css, /\.agedm-11ze-power\s*\{[\s\S]*?top:\s*208px;/, `${pathname} 状态钮 top 一致`);
+  }
 });
 
 test('isAnimePage：detail/play 数字 ID 命中，其余不命中', () => {
@@ -878,12 +956,14 @@ function loadDetailPage({
   title = 'HOTEL INHUMANS',
   rows = [],
   initialStore = {},
+  initialLocal = {},
 } = {}) {
   return loadScript({
     hostname: 'www.agedm.io',
     pathname: path,
     animeEls: makeDetailEls({ title, rows }),
     initialStore,
+    initialLocal,
   });
 }
 
@@ -1017,6 +1097,201 @@ test('agedm 展示：详情行异步渲染 → 轮询等到后仍追加评分行
   assert.equal(rows.length, 2, '页面详情行 + 追加评分行');
 });
 
+test('评分角标（卡片）：命中显示豆分与暂无态，未命中不挂，重扫幂等，有移出钮避让样式', () => {
+  const at = new Date(2026, 9, 6).getTime();
+  for (const pathname of ['/update', '/', '/detail/20270064', '/play/20270064/1/1']) {
+    const s = makeCard('异人旅馆');
+    const e = makeCard('无分番');
+    const m = makeCard('未查番');
+    const { sandbox } = loadScript({
+      pathname,
+      cards: [s, e, m],
+      initialStore: {
+        agedmDoubanRatings: {
+          异人旅馆: { rating: 8.6, name: '异人旅馆', at },
+          无分番: { rating: null, name: '无分番', at },
+        },
+      },
+    });
+    const badge = s.card.querySelector('.agedm-11ze-rating');
+    assert.ok(badge, `${pathname} 应渲染评分角标`);
+    assert.equal(badge.textContent, '8.6');
+    assert.equal(badge.title, '豆瓣评分 8.6（异人旅馆，2026-10-06 记录）');
+    assert.equal(badge.className, 'agedm-11ze-rating');
+
+    const emptyBadge = e.card.querySelector('.agedm-11ze-rating');
+    assert.ok(emptyBadge);
+    assert.equal(emptyBadge.textContent, '暂无');
+    assert.equal(emptyBadge.title, '豆瓣暂无评分（无分番，2026-10-06 查过）');
+    assert.equal(emptyBadge.className, 'agedm-11ze-rating is-empty');
+
+    assert.equal(m.card.querySelector('.agedm-11ze-rating'), null);
+
+    sandbox.__AGEDM_TEST__.hooks.scanRatings();
+    const badges = s.card.querySelector('.video_item--image').children.filter((c) => c.classes.includes('agedm-11ze-rating'));
+    assert.equal(badges.length, 1, '重复扫描不重复插入角标');
+
+    const css = sandbox.document.head.children.map((el) => el.textContent).join('\n');
+    assert.match(css, /\.video_item:has\(\.agedm-11ze-remove-btn\)\s+\.agedm-11ze-rating\s*\{[^}]*top:\s*32px;/);
+  }
+});
+
+test('评分角标（文本行）：本周放送/右侧最近更新/排行插入锚点前，友链跳过，幂等', () => {
+  const at = new Date(2026, 9, 6).getTime();
+  const ratings = {
+    异人旅馆: { rating: 8.6, name: '异人旅馆', at },
+    无分番: { rating: null, name: '无分番', at },
+  };
+  const weekly = makeTextListBox(['weekly_list'], [
+    { title: '异人旅馆', sub: '00:00 第1集' },
+    { title: '未查番', sub: '00:00 第2集' },
+  ]);
+  const rightRecent = makeTextListBox(['recent_update_list'], [
+    { title: '无分番', sub: '2027-01-02' },
+  ]);
+  const links = makeTextListBox(['links'], [
+    { title: '异人旅馆', sub: '友链' },
+  ]);
+  const home = loadScript({
+    pathname: '/',
+    extraEls: [weekly.box, rightRecent.box, links.box],
+    initialStore: { agedmDoubanRatings: ratings },
+  });
+  const wFlex = weekly.items[0].flex;
+  const wBadge = wFlex.querySelector('.agedm-11ze-row-rating');
+  assert.ok(wBadge);
+  assert.equal(wBadge.textContent, '豆 8.6');
+  assert.equal(wFlex.children.indexOf(wBadge), wFlex.children.indexOf(weekly.items[0].subEl) - 1, '应插在 title_sub 前');
+  assert.equal(weekly.items[1].flex.querySelector('.agedm-11ze-row-rating'), null);
+
+  const rBadge = rightRecent.items[0].flex.querySelector('.agedm-11ze-row-rating');
+  assert.ok(rBadge);
+  assert.equal(rBadge.textContent, '豆 暂无');
+  assert.equal(rBadge.className, 'agedm-11ze-row-rating is-empty');
+  assert.equal(links.items[0].flex.querySelector('.agedm-11ze-row-rating'), null, '友链不插评分');
+
+  home.sandbox.__AGEDM_TEST__.hooks.scanRatings();
+  assert.equal(wFlex.children.filter((c) => c.classes.includes('agedm-11ze-row-rating')).length, 1);
+
+  const rankHit = makeRankItem(1, '异人旅馆', '10.7w');
+  const rankMiss = makeRankItem(2, '未查番', '7.2w');
+  const rank = loadScript({
+    pathname: '/rank',
+    extraEls: [rankHit.row, rankMiss.row],
+    initialStore: { agedmDoubanRatings: ratings },
+  });
+  const kBadge = rankHit.row.querySelector('.agedm-11ze-row-rating');
+  assert.ok(kBadge);
+  assert.equal(kBadge.textContent, '豆 8.6');
+  assert.equal(rankHit.row.children.indexOf(kBadge), rankHit.row.children.indexOf(rankHit.viewsEl) - 1, '应插在 rank_list_item_views 前');
+  assert.equal(rankMiss.row.querySelector('.agedm-11ze-row-rating'), null);
+
+  const rankCss = rank.sandbox.document.head.children.map((el) => el.textContent).join('\n');
+  assert.match(rankCss, /\.agedm-11ze-row-rating\s*\{[^}]*position:\s*relative;/);
+  assert.match(rankCss, /\.agedm-11ze-row-rating\s*\{[^}]*z-index:\s*2;/);
+  assert.match(rankCss, /\.agedm-11ze-row-rating\s*\{[^}]*margin:\s*0\s+6px;/);
+
+  rank.sandbox.__AGEDM_TEST__.hooks.scanRatings();
+  assert.equal(rankHit.row.children.filter((c) => c.classes.includes('agedm-11ze-row-rating')).length, 1);
+});
+
+test('rank 页：带 year 查询串（/rank?year=2026）仍生效', () => {
+  const blocked = makeRankItem(1, '动漫A', '10.7w');
+  const scored = makeRankItem(2, '异人旅馆', '7.2w');
+  const at = new Date(2026, 9, 6).getTime();
+  loadScript({
+    pathname: '/rank',
+    search: '?year=2026',
+    extraEls: [blocked.row, scored.row],
+    initialStore: {
+      agedmBlockedNames: { list: ['动漫A'], at: 1 },
+      agedmDoubanRatings: { 异人旅馆: { rating: 8.6, name: '异人旅馆', at } },
+    },
+  });
+  assert.equal(blocked.row.style.display, 'none');
+  assert.equal(blocked.row.getAttribute('data-11ze-hidden'), '1');
+  assert.equal(scored.row.querySelector('.agedm-11ze-row-rating')?.textContent, '豆 8.6');
+});
+
+test('评分别名反写：detail 页缺少 video_detail_title 时不回退 .card-title，不污染「基本信息」键', () => {
+  const cardBody = makeEl(['card-body']);
+  const h5 = makeEl(['card-title'], 'h5');
+  h5.append('基本信息');
+  cardBody.appendChild(h5);
+  const ul = makeEl(['detail_imform_list'], 'ul');
+  const li = makeEl([], 'li');
+  li.textContent = '其他名称：Hotel Inhumans';
+  ul.appendChild(li);
+  cardBody.appendChild(ul);
+
+  const { gmStore } = loadScript({
+    pathname: '/detail/20270064',
+    animeEls: [cardBody],
+    initialStore: {
+      agedmDoubanRatings: {
+        'hotel inhumans': { rating: 5.8, name: '异人旅馆', at: 200 },
+      },
+    },
+  });
+  assert.equal(ul.children.length, 2, '仍追加评分行');
+  assert.equal(json(gmStore.get('agedmDoubanRatings'))['基本信息'], undefined, '不得写入「基本信息」键');
+});
+
+test('评分别名反写：play 别名命中后把主标题以原 at 补写进缓存', () => {
+  const { gmStore } = loadPlay({
+    path: '/play/20270064/1/1',
+    title: '杀手旅店',
+    infos: [makeDetailInfo('其他名称：Hotel Inhumans')],
+    initialStore: {
+      agedmDoubanRatings: {
+        'hotel inhumans': { rating: 5.8, name: '异人旅馆', at: 200 },
+      },
+    },
+  });
+  assert.deepEqual(json(gmStore.get('agedmDoubanRatings'))['杀手旅店'], {
+    rating: 5.8,
+    name: '异人旅馆',
+    at: 200,
+  });
+});
+
+test('评分别名反写：detail 别名命中后把主标题以原 at 补写进缓存，不覆盖更新记录', () => {
+  const { gmStore } = loadDetailPage({
+    title: '杀手旅店',
+    rows: [['其他名称：', 'Hotel Inhumans']],
+    initialStore: {
+      agedmDoubanRatings: {
+        'hotel inhumans': { rating: 5.8, name: '异人旅馆', at: 200 },
+      },
+    },
+  });
+  assert.deepEqual(json(gmStore.get('agedmDoubanRatings'))['杀手旅店'], {
+    rating: 5.8,
+    name: '异人旅馆',
+    at: 200,
+  });
+
+  const keep = loadDetailPage({
+    title: '杀手旅店',
+    rows: [['其他名称：', 'Hotel Inhumans']],
+    initialStore: {
+      agedmDoubanRatings: {
+        杀手旅店: { rating: 6.1, name: '异人旅馆', at: 300 },
+        'hotel inhumans': { rating: 5.8, name: '异人旅馆', at: 200 },
+      },
+    },
+    initialLocal: {
+      'agedm-douban-ratings-11ze': JSON.stringify({
+        杀手旅店: { rating: 6.1, name: '异人旅馆', at: 300 },
+        'hotel inhumans': { rating: 5.8, name: '异人旅馆', at: 200 },
+      }),
+    },
+  });
+  assert.equal(keep.writes.gm, 0, '主标题已有不早于命中项的记录时零写入');
+  assert.equal(keep.writes.local, 0, '主标题已有不早于命中项的记录时零镜像写入');
+  assert.equal(json(keep.gmStore.get('agedmDoubanRatings'))['杀手旅店'].at, 300);
+});
+
 test('agedm 展示：结构缺失（改版/m 站 hash 路由）→ 轮询超时后不追加行', async () => {
   const { sandbox, timeouts } = loadScript({
     hostname: 'www.agedm.io',
@@ -1109,10 +1384,18 @@ test('评分双存储：localStorage 写失败降级只写 GM，脚本不崩', (
   assert.deepEqual(json(gmStore.get('agedmDoubanRatings')), json(ratings));
 });
 
-test('isTargetPage：换域名仍命中，子路径不命中', () => {
+test('isTargetPage：桌面目标页命中，移动端与未指定路径不命中', () => {
   const hooks = loadHooks();
+  assert.equal(hooks.isTargetPage('www.agedm.io', '/'), true);
   assert.equal(hooks.isTargetPage('www.agedm.cc', '/update'), true);
+  assert.equal(hooks.isTargetPage('www.agedm.io', '/rank'), true);
+  assert.equal(hooks.isTargetPage('www.agedm.io', '/detail/20270064'), true);
+  assert.equal(hooks.isTargetPage('www.agedm.io', '/play/20270064/1/1'), true);
+  assert.equal(hooks.isTargetPage('m.agedm.io', '/'), false);
+  assert.equal(hooks.isTargetPage('m.agedm.io', '/update'), false);
   assert.equal(hooks.isTargetPage('www.agedm.io', '/update/2'), false);
+  assert.equal(hooks.isTargetPage('www.agedm.io', '/catalog'), false);
+  assert.equal(hooks.isTargetPage('www.agedm.io', '/detail/abc'), false);
 });
 
 test('getCardTitle：取卡片中文标题并 trim', () => {
@@ -1161,6 +1444,114 @@ test('scanCards：不在 col 里的裸卡片跳过', async () => {
   const { sandbox } = loadScript({ cards: [{ col, card }] });
   await approveDialog(sandbox, sandbox.__AGEDM_TEST__.hooks.addToBlocked('动漫A'));
   assert.equal(card.style.display, undefined);
+});
+
+test('首页屏蔽：最近更新/今日推荐卡片、本周放送与右侧最近更新均隐藏，友情链接不受影响', () => {
+  const recentCard = makeCard('动漫A');
+  const recommendCard = makeCard('动漫A');
+  const keepCard = makeCard('动漫B');
+  const weekly = makeTextListBox(['weekly_list'], [
+    { title: '动漫A', sub: '00:00 第1集' },
+    { title: '动漫B', sub: '00:00 第2集' },
+  ]);
+  const rightRecent = makeTextListBox(['recent_update_list'], [
+    { title: '动漫A', sub: '2027-01-02' },
+    { title: '动漫B', sub: '2027-01-02' },
+  ]);
+  const links = makeTextListBox(['links'], [
+    { title: '动漫A', sub: '友链' },
+  ]);
+  const { sandbox } = loadScript({
+    pathname: '/',
+    cards: [recentCard, recommendCard, keepCard],
+    extraEls: [weekly.box, rightRecent.box, links.box],
+    initialStore: { agedmBlockedNames: { list: ['动漫A'], at: 1 } },
+  });
+
+  assert.equal(recentCard.col.style.display, 'none');
+  assert.equal(recommendCard.col.style.display, 'none');
+  assert.equal(keepCard.col.style.display, undefined);
+
+  assert.equal(weekly.items[0].li.style.display, 'none');
+  assert.equal(weekly.items[0].li.getAttribute('data-11ze-hidden'), '1');
+  assert.equal(weekly.items[1].li.style.display, undefined);
+
+  assert.equal(rightRecent.items[0].li.style.display, 'none');
+  assert.equal(rightRecent.items[0].li.getAttribute('data-11ze-hidden'), '1');
+  assert.equal(rightRecent.items[1].li.style.display, undefined);
+
+  assert.equal(links.items[0].li.style.display, undefined, '友情链接不受影响');
+  assert.equal(links.items[0].li.getAttribute('data-11ze-hidden'), null);
+
+  assert.equal(weekly.items[0].li.querySelector('.agedm-11ze-block-btn'), null, '文本行不注入屏蔽按钮');
+  assert.equal(rightRecent.items[0].li.querySelector('.agedm-11ze-block-btn'), null, '文本行不注入屏蔽按钮');
+
+  sandbox.__AGEDM_TEST__.hooks.setEnabled(false);
+  assert.equal(recentCard.col.style.display, '');
+  assert.equal(weekly.items[0].li.style.display, '');
+  assert.equal(weekly.items[0].li.getAttribute('data-11ze-hidden'), null);
+  assert.equal(rightRecent.items[0].li.style.display, '');
+  assert.equal(rightRecent.items[0].li.getAttribute('data-11ze-hidden'), null);
+  assert.equal(weekly.items[0].li.querySelector('.agedm-11ze-remove-btn'), null, '文本行不注入移出按钮');
+  assert.equal(rightRecent.items[0].li.querySelector('.agedm-11ze-remove-btn'), null, '文本行不注入移出按钮');
+});
+
+test('rank 页屏蔽：三榜条目命中名单隐藏，CSS 用 !important 覆盖 .d-flex，关开关恢复', () => {
+  const weekItem = makeRankItem(1, '动漫A', '10.7w');
+  const monthItem = makeRankItem(2, '动漫A', '20.1w');
+  const totalItem = makeRankItem(3, '动漫B', '50.0w');
+  const { sandbox } = loadScript({
+    pathname: '/rank',
+    extraEls: [weekItem.row, monthItem.row, totalItem.row],
+    initialStore: { agedmBlockedNames: { list: ['动漫A'], at: 1 } },
+  });
+
+  const css = sandbox.document.head.children.map((s) => s.textContent).join('\n');
+  assert.match(css, /\[data-11ze-hidden="1"\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+
+  assert.equal(weekItem.row.style.display, 'none');
+  assert.equal(weekItem.row.getAttribute('data-11ze-hidden'), '1');
+  assert.equal(monthItem.row.style.display, 'none');
+  assert.equal(monthItem.row.getAttribute('data-11ze-hidden'), '1');
+  assert.equal(totalItem.row.style.display, undefined);
+  assert.equal(weekItem.row.querySelector('.agedm-11ze-block-btn'), null);
+
+  sandbox.__AGEDM_TEST__.hooks.setEnabled(false);
+  assert.equal(weekItem.row.style.display, '');
+  assert.equal(weekItem.row.getAttribute('data-11ze-hidden'), null);
+  assert.equal(monthItem.row.style.display, '');
+  assert.equal(weekItem.row.querySelector('.agedm-11ze-remove-btn'), null);
+});
+
+test('detail 与 play 页屏蔽：相关推荐卡片隐藏，相关动画列表不受影响', () => {
+  const related = makeEl(['detail_related_list'], 'ul');
+  const relatedLi = makeEl([], 'li');
+  const relatedA = makeEl([], 'a');
+  relatedA.textContent = '动漫A';
+  relatedLi.appendChild(relatedA);
+  related.appendChild(relatedLi);
+
+  const recDetail = makeCard('动漫A');
+  const keepDetail = makeCard('动漫B');
+  loadScript({
+    pathname: '/detail/20270064',
+    cards: [recDetail, keepDetail],
+    extraEls: [related],
+    initialStore: { agedmBlockedNames: { list: ['动漫A'], at: 1 } },
+  });
+  assert.equal(recDetail.col.style.display, 'none');
+  assert.equal(keepDetail.col.style.display, undefined);
+  assert.equal(relatedLi.style.display, undefined, '相关动画不受影响');
+
+  const recPlay = makeCard('动漫A');
+  const keepPlay = makeCard('动漫B');
+  loadScript({
+    pathname: '/play/20270064/1/1',
+    cards: [recPlay, keepPlay],
+    initialStore: { agedmBlockedNames: { list: ['动漫A'], at: 1 } },
+  });
+  assert.equal(recPlay.col.style.display, 'none');
+  assert.equal(keepPlay.col.style.display, undefined);
 });
 
 test('解除屏蔽：移出名单后重扫恢复显示', async () => {
@@ -1614,10 +2005,10 @@ test('滚动轻推：初始停在 scrollY 123 → 复位目标 123（页面在�
   assert.deepEqual(json(scrollCalls[1]), { api: 'scrollTo', top: 123, behavior: 'instant' });
 });
 
-test('滚动轻推：仅 update 页——豆瓣搜索页与 detail 页不挂 load、不滚动', () => {
+test('滚动轻推：豆瓣搜索页与 /rank 不挂 load、不滚动', () => {
   for (const opts of [
     { hostname: 'www.douban.com', pathname: '/search', search: '?q=测试' },
-    { hostname: 'www.agedm.io', pathname: '/detail/20250181' },
+    { hostname: 'www.agedm.io', pathname: '/rank' },
   ]) {
     const { sandbox, scrollCalls } = loadScript(opts);
     assert.equal(sandbox.handlers.load, undefined, `${opts.pathname} 不挂 load 监听`);
@@ -1632,7 +2023,7 @@ test('屏蔽确认：弹窗文案含动漫名，确认后入库并隐藏', async
   const dialog = sandbox.document.body.querySelector('.agedm-11ze-dialog');
   assert.ok(dialog, '应有确认弹窗');
   assert.ok(nodeText(dialog).includes('屏蔽这部动漫？'), '弹窗标题应说明动作');
-  assert.ok(nodeText(dialog).includes('加入名单后，这部动漫将从更新页隐藏。'), '弹窗应说明后果');
+  assert.ok(nodeText(dialog).includes('加入名单后，这部动漫将从列表隐藏。'), '弹窗应说明后果');
   assert.equal(nodeText(dialog).includes('动漫A'), true, '弹窗应显示目标名');
 
   await approveDialog(sandbox, p);
@@ -1696,7 +2087,7 @@ test('移除确认：弹窗文案含动漫名，取消时名单不变、确认�
   const dialog = cancelled.sandbox.document.body.querySelector('.agedm-11ze-dialog');
   assert.ok(nodeText(dialog).includes('动漫A'));
   assert.ok(nodeText(dialog).includes('移出屏蔽名单？'));
-  assert.ok(nodeText(dialog).includes('启用屏蔽时会重新显示在更新页'));
+  assert.ok(nodeText(dialog).includes('启用屏蔽时会重新显示'));
   assert.equal(dialog.querySelector('.agedm-11ze-dialog-target').textContent, '动漫A');
   assert.ok(findBtn(dialog, '移出名单'), '确认动作直接写「移出名单」');
   findBtn(cancelled.sandbox.document.body, '取消').handlers.click();
@@ -2036,6 +2427,7 @@ test('合并：B 站与豆瓣条目页仍提供搜索，且不创建 AGE 数据'
       style: {},
       children,
       childNodes: children,
+      setAttribute() {},
       addEventListener(type, handler) {
         listeners.set(type, handler);
       },
@@ -2093,6 +2485,11 @@ test('合并：B 站与豆瓣条目页仍提供搜索，且不创建 AGE 数据'
       GM_deleteValue() { throw new Error('搜索入口不应删除存储'); },
       localStorage: { getItem() { return null; } },
       setTimeout() {},
+      addEventListener() {},
+      MutationObserver: class {
+        observe() {}
+        takeRecords() { return []; }
+      },
       __styleInjections: [],
       GM_addStyle(css) {
         sandbox.__styleInjections.push(css);
@@ -2105,6 +2502,9 @@ test('合并：B 站与豆瓣条目页仍提供搜索，且不创建 AGE 数据'
         pathname: pageUrl.pathname,
       },
       document: {
+        head: createElementStub('head'),
+        body: createElementStub('body'),
+        addEventListener() {},
         querySelectorAll() { return []; },
         querySelectorCalls: [],
         querySelector(selector) {

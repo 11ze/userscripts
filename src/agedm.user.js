@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         AGE 动漫优化
 // @namespace    https://github.com/11ze
-// @version      0.3.5
-// @description  2026-11-28 右缘浮动「屏/开关」与卡片移出同步设计稿；2026-11-20 面板按钮/开关/关闭钮补过渡；2026-11-20 名单写入前重读、数据一致时不回写；2026-11-12 合并 AGE 屏蔽、豆瓣评分与 AGE / 哔哩哔哩 / 豆瓣跨站搜索，沿用原 AGE 存储格式
+// @version      0.4.0
+// @description  2027-01-02 扩展屏蔽、同位开关与本地豆瓣评分角标至首页/排行/详情/播放/更新页，详情别名命中反写主标题；2026-11-28 右缘浮动「屏/开关」与卡片移出同步设计稿；2026-11-20 面板按钮/开关/关闭钮补过渡；2026-11-20 名单写入前重读、数据一致时不回写；2026-11-12 合并 AGE 屏蔽、豆瓣评分与 AGE / 哔哩哔哩 / 豆瓣跨站搜索，沿用原 AGE 存储格式
 // @author       11ze
 // @license      MIT
 // @match        *://*/*
@@ -17,8 +17,22 @@
 (function () {
   'use strict';
 
+  const ANIME_PATH_RE = /^\/(detail|play)\/\d+/;
+
+  function isDesktopAgedm(hostname) {
+    return hostname.includes('agedm') && !/^m\./i.test(hostname);
+  }
+
+  function isUpdatePage() {
+    return isDesktopAgedm(location.hostname) && location.pathname === '/update';
+  }
+
   function isTargetPage(hostname = location.hostname, pathname = location.pathname) {
-    return hostname.includes('agedm') && pathname === '/update';
+    if (!isDesktopAgedm(hostname)) return false;
+    return pathname === '/'
+      || pathname === '/update'
+      || pathname === '/rank'
+      || ANIME_PATH_RE.test(pathname);
   }
 
   // 豆瓣搜索页
@@ -28,7 +42,7 @@
 
   // agedm 详情/播放页：pathname 形如 /detail/20250181、/play/20250181/{源}/{集}
   function isAnimePage(hostname = location.hostname, pathname = location.pathname) {
-    return hostname.includes('agedm') && /^\/(detail|play)\/\d+/.test(pathname);
+    return hostname.includes('agedm') && ANIME_PATH_RE.test(pathname);
   }
 
   function detectSearchSite(href) {
@@ -75,6 +89,8 @@
   const BTN_MARK = 'data-11ze-btn';
   const BTN_CLASS = 'agedm-11ze-block-btn';
   const REMOVE_BTN_CLASS = 'agedm-11ze-remove-btn';
+  const RATING_BADGE_CLASS = 'agedm-11ze-rating';
+  const ROW_RATING_CLASS = 'agedm-11ze-row-rating';
   const PANEL_CLASS = 'agedm-11ze-panel';
   const ENTRY_CLASS = 'agedm-11ze-entry';
   const POWER_CLASS = 'agedm-11ze-power';
@@ -97,6 +113,9 @@
   const SITE_POWER_HOVER = '#30343f';
   const SITE_PILL_LINE = 'rgba(255, 255, 255, 0.4)';
   const SITE_TOOLTIP_BG = '#15171e';
+  const SITE_RATING = '#ff9900';
+  const SITE_RATING_BG = 'rgba(0, 0, 0, 0.8)';
+  const SITE_ROW_RATING_BG = 'rgba(0, 0, 0, 0.45)';
   // 状态钮与空名单的文案集中一份，避免三处 ternary 各写一遍
   const POWER_COPY = {
     on: { text: '开', tip: '屏蔽已启用，点击停用', toast: '屏蔽已启用' },
@@ -111,6 +130,7 @@
   const WEEKDAY_MAP = { 月: '周一', 火: '周二', 水: '周三', 木: '周四', 金: '周五', 土: '周六', 日: '周日' };
 
   const UPDATE_CSS = `
+    [${HIDDEN_ATTR}="1"] { display: none !important; }
     .${ENTRY_CLASS}, .${POWER_CLASS} {
       position: fixed;
       right: 25px;
@@ -242,6 +262,39 @@
       background: ${SITE_ACCENT_HOVER};
     }
     .${REMOVE_BTN_CLASS}:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    .${RATING_BADGE_CLASS}, .${ROW_RATING_CLASS} {
+      border-radius: 4px;
+      color: ${SITE_RATING};
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+    .${RATING_BADGE_CLASS}.is-empty, .${ROW_RATING_CLASS}.is-empty {
+      color: ${SITE_MUTED};
+      font-weight: 400;
+    }
+    .${RATING_BADGE_CLASS} {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      z-index: 9;
+      padding: 2px 6px;
+      background: ${SITE_RATING_BG};
+      pointer-events: auto;
+    }
+    .video_item:has(.${REMOVE_BTN_CLASS}) .${RATING_BADGE_CLASS} {
+      top: 32px;
+    }
+    .${ROW_RATING_CLASS} {
+      position: relative;
+      z-index: 2;
+      flex-shrink: 0;
+      align-self: center;
+      margin: 0 6px;
+      padding: 1px 5px;
+      background: ${SITE_ROW_RATING_BG};
+    }
     .${PANEL_CLASS} {
       position: fixed;
       top: 50%;
@@ -524,6 +577,7 @@
   }
 
   let enabled = true;
+  let cachedRatings = null;
   const injectedButtons = [];
   let entryBtn = null;
   let powerBtn = null;
@@ -709,8 +763,42 @@
     return (card.querySelector('.video_item-title a')?.textContent ?? '').trim();
   }
 
-  // 全量重扫：命中且开关开 → 隐藏外层 col；此前由脚本隐藏的 → 恢复。
-  // 关闭屏蔽时名单内卡片改挂左上角「移出名单」，所以这里同时同步该按钮
+  function setElementHidden(el, shouldHide) {
+    if (shouldHide) {
+      if (el.getAttribute(HIDDEN_ATTR) === '1') return;
+      el.style.display = 'none';
+      el.setAttribute(HIDDEN_ATTR, '1');
+      return;
+    }
+    if (el.getAttribute(HIDDEN_ATTR) !== '1') return;
+    el.style.display = '';
+    el.removeAttribute(HIDDEN_ATTR);
+  }
+
+  function shouldHideTitle(title) {
+    return Boolean(enabled && title && blocklist.has(title));
+  }
+
+  function collectTextRows() {
+    const rows = [];
+    for (const box of document.querySelectorAll('.text_list_box')) {
+      if (/(?:^|\s)links(?:\s|$)/.test(box.className)) continue;
+      for (const li of box.querySelectorAll('.text_list_item li')) {
+        const title = (li.querySelector('a')?.textContent ?? '').trim();
+        const ratingContainer = li.querySelector('.d-flex') ?? li;
+        const ratingAnchor = ratingContainer.querySelector('.title_sub');
+        rows.push({ hideTarget: li, title, ratingContainer, ratingAnchor });
+      }
+    }
+    for (const row of document.querySelectorAll('.rank_list_item')) {
+      const title = (row.querySelector('.rank_list_item_title a')?.textContent ?? '').trim();
+      const ratingAnchor = row.querySelector('.rank_list_item_views');
+      rows.push({ hideTarget: row, title, ratingContainer: row, ratingAnchor });
+    }
+    return rows;
+  }
+
+  // 关闭屏蔽时仅卡片挂左上角「移出名单」，文本行不做行内操作按钮
   function scanCards() {
     const cards = [...document.querySelectorAll('.video_item')];
     const titles = new Map();
@@ -719,15 +807,10 @@
       if (!col) continue;
       const title = getCardTitle(card);
       titles.set(card, title);
-      if (enabled && title && blocklist.has(title)) {
-        if (col.getAttribute(HIDDEN_ATTR) !== '1') {
-          col.style.display = 'none';
-          col.setAttribute(HIDDEN_ATTR, '1');
-        }
-      } else if (col.getAttribute(HIDDEN_ATTR) === '1') {
-        col.style.display = '';
-        col.removeAttribute(HIDDEN_ATTR);
-      }
+      setElementHidden(col, shouldHideTitle(title));
+    }
+    for (const row of collectTextRows()) {
+      setElementHidden(row.hideTarget, shouldHideTitle(row.title));
     }
     syncRemoveButtons(cards, titles);
   }
@@ -922,7 +1005,7 @@
     if (!trimmed) return;
     if (!(await showConfirmDialog({
       title: '屏蔽这部动漫？',
-      message: '加入名单后，这部动漫将从更新页隐藏。',
+      message: '加入名单后，这部动漫将从列表隐藏。',
       target: trimmed,
       confirmLabel: '确认屏蔽',
     }))) return;
@@ -933,7 +1016,7 @@
   function showRemoveDialog(name) {
     return showConfirmDialog({
       title: '移出屏蔽名单？',
-      message: '移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示在更新页。',
+      message: '移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示。',
       target: name,
       confirmLabel: '移出名单',
     });
@@ -1329,11 +1412,17 @@
   }
 
   // agedm 片名：detail 页是页面级 h2.video_detail_title，play 页是 .card-body 的 h5.card-title
-  // （detail 页 card-title 是「基本信息」等区块名，不能当片名）
+  // （detail 页 card-title 是「基本信息」等区块名，不能回退当片名，防写入脏缓存键）
+  function getPrimaryAnimeTitle() {
+    const titleEl = /^\/detail\//.test(location.pathname)
+      ? document.querySelector('.video_detail_title')
+      : document.querySelector('.card-title');
+    return titleEl ? normalizeName(collectTitleText(titleEl)) : '';
+  }
+
   function collectAnimeNames() {
-    const titleEl = document.querySelector('.video_detail_title') ?? document.querySelector('.card-title');
-    const title = titleEl ? collectTitleText(titleEl).trim() : '';
-    const names = title ? [normalizeName(title)] : [];
+    const primary = getPrimaryAnimeTitle();
+    const names = primary ? [primary] : [];
     // 详情行两套结构：detail 页 li 内 tag/value 两个 span，play 页 .video_detail_info 整行文本，textContent 都聚合成「label：值」
     const rows = [
       ...document.querySelectorAll('.detail_imform_list li'),
@@ -1364,15 +1453,24 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
+  function formatRatingMeta(entry) {
+    const isEmpty = entry.rating === null;
+    return {
+      isEmpty,
+      score: isEmpty ? '暂无' : `${entry.rating}`,
+      verb: isEmpty ? '查过' : '记录',
+      date: formatDate(entry.at),
+    };
+  }
+
   // 追加评分行，贴各页原有行结构：detail 页 li(tag/value)，play 页 div.video_detail_info
   function appendRatingRow(entry) {
-    const score = entry.rating === null ? '暂无' : `${entry.rating}`;
-    const verb = entry.rating === null ? '查过' : '记录';
-    const rest = `（${entry.name}，${formatDate(entry.at)} ${verb}）`;
+    const { score, verb, date } = formatRatingMeta(entry);
+    const rest = `（${entry.name}，${date} ${verb}）`;
     // 分数单独成 span：染豆瓣评分橙（.frc-rating-num 同色）+ 加粗，与站点灰底信息行拉开反差
     const scoreEl = document.createElement('span');
     scoreEl.textContent = score;
-    scoreEl.style.color = '#ff9900';
+    scoreEl.style.color = SITE_RATING;
     scoreEl.style.fontWeight = '600';
     const formList = document.querySelector('.detail_imform_list');
     if (formList) {
@@ -1401,12 +1499,63 @@
     cardBody.appendChild(row);
   }
 
-  // agedm 详情/播放页：纯被动展示，未命中不加行；页面为异步渲染，等详情行出现再匹配，超时放弃
+  function syncRatingBadge(container, className, entry, prefix, insertBeforeEl) {
+    const existing = container.querySelector(`.${className}`);
+    if (!entry) {
+      if (existing) existing.remove();
+      return;
+    }
+    const { isEmpty, score, verb, date } = formatRatingMeta(entry);
+    const text = `${prefix}${score}`;
+    const tip = isEmpty
+      ? `豆瓣暂无评分（${entry.name}，${date} ${verb}）`
+      : `豆瓣评分 ${score}（${entry.name}，${date} ${verb}）`;
+    const fullClass = isEmpty ? `${className} is-empty` : className;
+    if (existing && existing.textContent === text && existing.title === tip && existing.className === fullClass) {
+      return;
+    }
+    const badge = existing ?? document.createElement('span');
+    badge.className = fullClass;
+    badge.textContent = text;
+    badge.title = tip;
+    if (!existing) {
+      if (insertBeforeEl) container.insertBefore(badge, insertBeforeEl);
+      else container.appendChild(badge);
+    }
+  }
+
+  function scanRatings() {
+    if (!cachedRatings || !Object.keys(cachedRatings).length) return;
+    for (const card of document.querySelectorAll('.video_item')) {
+      const image = card.querySelector('.video_item--image');
+      if (!image) continue;
+      syncRatingBadge(image, RATING_BADGE_CLASS, matchRating([getCardTitle(card)], cachedRatings), '', null);
+    }
+    for (const row of collectTextRows()) {
+      syncRatingBadge(row.ratingContainer, ROW_RATING_CLASS, matchRating([row.title], cachedRatings), '豆 ', row.ratingAnchor);
+    }
+  }
+
+  function syncCachedRating(key, entry) {
+    if (!cachedRatings) return;
+    cachedRatings[key] = { ...entry };
+    scanRatings();
+  }
+
+  // agedm 详情/播放页：纯被动展示，未命中不加行；页面为异步渲染，等详情行出现再匹配，超时放弃。
+  // 若靠别名命中且主标题未记录或更旧，将原条目（保留原 at）补写到主标题下，提升列表页命中率
   async function initRatingRow() {
     const hasRows = () => document.querySelector('.detail_imform_list') || document.querySelector('.video_detail_info');
     if (!hasRows() && !await waitFor(hasRows)) return;
-    const entry = matchRating(collectAnimeNames(), loadRatings());
-    if (entry) appendRatingRow(entry);
+    const ratings = loadRatings();
+    const primaryKey = getPrimaryAnimeTitle();
+    const entry = matchRating(collectAnimeNames(), ratings);
+    if (!entry) return;
+    appendRatingRow(entry);
+    if (!primaryKey || (ratings[primaryKey] && ratings[primaryKey].at >= entry.at)) return;
+    ratings[primaryKey] = { ...entry };
+    ratingStore.save(ratings);
+    syncCachedRating(primaryKey, entry);
   }
 
   // 加载完成后轻推滚动 1px 再复原：下移与复位隔一帧，站点的懒加载/滚动监听才观察得到
@@ -1418,16 +1567,18 @@
     requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' }));
   }
 
-  function runFullUpdateScan() {
+  function runListScan() {
     ensureBlockButtons();
     scanCards();
-    annotateWeekdays();
+    scanRatings();
+    if (isUpdatePage()) annotateWeekdays();
   }
 
-  function initUpdatePage() {
+  function initListPage() {
     injectStyle(UPDATE_CSS + OVERLAY_CSS);
     enabled = GM_getValue(ENABLED_KEY, true);
     blocklist.load();
+    cachedRatings = loadRatings();
     ensureFloatingButtons();
     // Esc 关闭最上层浮层：确认弹窗优先于面板
     document.addEventListener('keydown', handleEscape);
@@ -1437,19 +1588,21 @@
         || e.target.closest(`.${POWER_CLASS}`) || e.target.closest(`.${DIALOG_CLASS}`)) return;
       closePanel();
     });
-    const updateObserver = new MutationObserver(() => {
+    const listObserver = new MutationObserver(() => {
       try {
-        runFullUpdateScan();
+        runListScan();
       } finally {
-        updateObserver.takeRecords?.();
+        listObserver.takeRecords?.();
       }
     });
-    updateObserver.observe(document.body, { childList: true, subtree: true });
-    runFullUpdateScan();
-    updateObserver.takeRecords?.();
-    // 加载完成后轻推一次滚动（见 nudgeScroll 注释）；document-idle 时通常未到 load，挂监听等
-    if (document.readyState === 'complete') nudgeScroll();
-    else window.addEventListener('load', nudgeScroll);
+    listObserver.observe(document.body, { childList: true, subtree: true });
+    runListScan();
+    listObserver.takeRecords?.();
+    if (location.pathname !== '/rank') {
+      // 加载完成后轻推一次滚动（见 nudgeScroll 注释）；document-idle 时通常未到 load，挂监听等
+      if (document.readyState === 'complete') nudgeScroll();
+      else window.addEventListener('load', nudgeScroll);
+    }
   }
 
   // 搜索与评分独立分派：豆瓣搜索页记录评分，条目页提供搜索入口。
@@ -1803,10 +1956,15 @@
 
   initAnimeSearch();
 
-  if (isDoubanSearchPage()) initDoubanPage();
-  else if (isAnimePage()) initRatingRow();
-  else if (isTargetPage()) initUpdatePage();
-  else return;
+  if (isDoubanSearchPage()) {
+    initDoubanPage();
+  } else {
+    const animePage = isAnimePage();
+    const targetPage = isTargetPage();
+    if (!animePage && !targetPage) return;
+    if (targetPage) initListPage();
+    if (animePage) initRatingRow();
+  }
 
   // 测试钩子：浏览器中 __AGEDM_TEST__ 不存在，此分支永不执行
   if (window.__AGEDM_TEST__) {
@@ -1826,6 +1984,7 @@
       findDoubanEntry,
       getCardTitle,
       scanCards,
+      scanRatings,
       ensureBlockButtons,
       addToBlocked,
       removeFromBlocked,
