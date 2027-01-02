@@ -1160,13 +1160,13 @@ test('评分角标（文本行）：本周放送/右侧最近更新/排行插入
   const wFlex = weekly.items[0].flex;
   const wBadge = wFlex.querySelector('.agedm-11ze-row-rating');
   assert.ok(wBadge);
-  assert.equal(wBadge.textContent, '豆 8.6');
+  assert.equal(wBadge.textContent, '8.6');
   assert.equal(wFlex.children.indexOf(wBadge), wFlex.children.indexOf(weekly.items[0].subEl) - 1, '应插在 title_sub 前');
   assert.equal(weekly.items[1].flex.querySelector('.agedm-11ze-row-rating'), null);
 
   const rBadge = rightRecent.items[0].flex.querySelector('.agedm-11ze-row-rating');
   assert.ok(rBadge);
-  assert.equal(rBadge.textContent, '豆 暂无');
+  assert.equal(rBadge.textContent, '暂无');
   assert.equal(rBadge.className, 'agedm-11ze-row-rating is-empty');
   assert.equal(links.items[0].flex.querySelector('.agedm-11ze-row-rating'), null, '友链不插评分');
 
@@ -1182,7 +1182,7 @@ test('评分角标（文本行）：本周放送/右侧最近更新/排行插入
   });
   const kBadge = rankHit.row.querySelector('.agedm-11ze-row-rating');
   assert.ok(kBadge);
-  assert.equal(kBadge.textContent, '豆 8.6');
+  assert.equal(kBadge.textContent, '8.6');
   assert.equal(rankHit.row.children.indexOf(kBadge), rankHit.row.children.indexOf(rankHit.viewsEl) - 1, '应插在 rank_list_item_views 前');
   assert.equal(rankMiss.row.querySelector('.agedm-11ze-row-rating'), null);
 
@@ -1210,7 +1210,7 @@ test('rank 页：带 year 查询串（/rank?year=2026）仍生效', () => {
   });
   assert.equal(blocked.row.style.display, 'none');
   assert.equal(blocked.row.getAttribute('data-11ze-hidden'), '1');
-  assert.equal(scored.row.querySelector('.agedm-11ze-row-rating')?.textContent, '豆 8.6');
+  assert.equal(scored.row.querySelector('.agedm-11ze-row-rating')?.textContent, '8.6');
 });
 
 test('评分别名反写：detail 页缺少 video_detail_title 时不回退 .card-title，不污染「基本信息」键', () => {

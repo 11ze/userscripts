@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         AGE 动漫优化
 // @namespace    https://github.com/11ze
-// @version      0.4.0
-// @description  2027-01-02 扩展屏蔽、同位开关与本地豆瓣评分角标至首页/排行/详情/播放/更新页，详情别名命中反写主标题；2026-11-28 右缘浮动「屏/开关」与卡片移出同步设计稿；2026-11-20 面板按钮/开关/关闭钮补过渡；2026-11-20 名单写入前重读、数据一致时不回写；2026-11-12 合并 AGE 屏蔽、豆瓣评分与 AGE / 哔哩哔哩 / 豆瓣跨站搜索，沿用原 AGE 存储格式
+// @version      0.4.1
+// @description  2027-01-03 卡片与文本行评分统一去掉「豆 」前缀；2027-01-02 扩展屏蔽、同位开关与本地豆瓣评分角标至首页/排行/详情/播放/更新页，详情别名命中反写主标题；2026-11-28 右缘浮动「屏/开关」与卡片移出同步设计稿；2026-11-20 面板按钮/开关/关闭钮补过渡；2026-11-20 名单写入前重读、数据一致时不回写；2026-11-12 合并 AGE 屏蔽、豆瓣评分与 AGE / 哔哩哔哩 / 豆瓣跨站搜索，沿用原 AGE 存储格式
 // @author       11ze
 // @license      MIT
 // @match        *://*/*
@@ -1499,24 +1499,23 @@
     cardBody.appendChild(row);
   }
 
-  function syncRatingBadge(container, className, entry, prefix, insertBeforeEl) {
+  function syncRatingBadge(container, className, entry, insertBeforeEl) {
     const existing = container.querySelector(`.${className}`);
     if (!entry) {
       if (existing) existing.remove();
       return;
     }
     const { isEmpty, score, verb, date } = formatRatingMeta(entry);
-    const text = `${prefix}${score}`;
     const tip = isEmpty
       ? `豆瓣暂无评分（${entry.name}，${date} ${verb}）`
       : `豆瓣评分 ${score}（${entry.name}，${date} ${verb}）`;
     const fullClass = isEmpty ? `${className} is-empty` : className;
-    if (existing && existing.textContent === text && existing.title === tip && existing.className === fullClass) {
+    if (existing && existing.textContent === score && existing.title === tip && existing.className === fullClass) {
       return;
     }
     const badge = existing ?? document.createElement('span');
     badge.className = fullClass;
-    badge.textContent = text;
+    badge.textContent = score;
     badge.title = tip;
     if (!existing) {
       if (insertBeforeEl) container.insertBefore(badge, insertBeforeEl);
@@ -1529,10 +1528,10 @@
     for (const card of document.querySelectorAll('.video_item')) {
       const image = card.querySelector('.video_item--image');
       if (!image) continue;
-      syncRatingBadge(image, RATING_BADGE_CLASS, matchRating([getCardTitle(card)], cachedRatings), '', null);
+      syncRatingBadge(image, RATING_BADGE_CLASS, matchRating([getCardTitle(card)], cachedRatings), null);
     }
     for (const row of collectTextRows()) {
-      syncRatingBadge(row.ratingContainer, ROW_RATING_CLASS, matchRating([row.title], cachedRatings), '豆 ', row.ratingAnchor);
+      syncRatingBadge(row.ratingContainer, ROW_RATING_CLASS, matchRating([row.title], cachedRatings), row.ratingAnchor);
     }
   }
 

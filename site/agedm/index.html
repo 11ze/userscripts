@@ -86,7 +86,7 @@
       <button id="preview-panel">屏蔽名单</button><button id="preview-rating">评分弹窗</button>
     </div>
   </aside>
-  <iframe id="preview-frame" title="示例站 · 一周更新（占位骨架）" src="skeleton.html?v=1" style="display:block;border:0;width:100%;height:calc(100vh - 58px)"></iframe>
+  <iframe id="preview-frame" title="示例站 · 多页占位骨架" src="skeleton.html?v=2" style="display:block;border:0;width:100%;height:calc(100vh - 58px)"></iframe>
   <div class="entry-stack">
     <button class="entry" id="entry" aria-label="打开屏蔽名单" data-tip="屏蔽名单">屏</button>
     <button class="power" id="toggle" role="switch" aria-checked="true" aria-label="屏蔽" data-tip="屏蔽已启用，点击停用"><span class="power-state" id="toggle-state">开</span></button>
@@ -110,7 +110,16 @@
   <script>
     'use strict';
     const $ = (id) => document.getElementById(id);
+    const targetOrigin = location.origin === 'null' ? '*' : location.origin;
+    function isTrustedOrigin(origin) { return location.origin === 'null' || origin === location.origin; }
     let blocked = ['示例番剧·星屑', '示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压'];
+    const ratings = {
+      '示例番剧·星屑': { rating: 8.6, name: '示例番剧·星屑', date: '2026-12-20' },
+      '示例番剧·回声': { rating: 9.1, name: '示例番剧·回声', date: '2026-12-18' },
+      '示例番剧·潮汐': { rating: null, name: '示例番剧·潮汐', date: '2026-12-25' },
+      '示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压': { rating: 7.8, name: '示例番剧·长标题', date: '2026-12-15' },
+      '示例番剧·纸灯': { rating: 8.3, name: '示例番剧·纸灯', date: '2026-12-10' },
+    };
     let enabled = true;
     let toastTimer;
     let pendingAction = null;
@@ -129,10 +138,10 @@
       for (const name of blocked) {
         const li = document.createElement('li'); const text = document.createElement('span'); text.textContent = name;
         const button = document.createElement('button'); button.textContent = '移出名单'; button.setAttribute('aria-label', `将${name}移出名单`);
-        button.addEventListener('click', () => showConfirm('移出屏蔽名单？', '移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示在更新页。', name, () => removeBlocked(name), '移出名单'));
+        button.addEventListener('click', () => showConfirm('移出屏蔽名单？', '移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示。', name, () => removeBlocked(name), '移出名单'));
         li.append(text, button); $('list').appendChild(li);
       }
-      const frame = $('preview-frame'); if (frame.contentWindow) frame.contentWindow.postMessage({type:'agedm-state',enabled,blocked},location.origin);
+      const frame = $('preview-frame'); if (frame.contentWindow) frame.contentWindow.postMessage({ type: 'agedm-state', enabled, blocked, ratings }, targetOrigin);
 
     }
     for (const dialog of document.querySelectorAll('dialog')) {
@@ -162,11 +171,12 @@
     document.querySelectorAll('[data-rating]').forEach((button) => button.addEventListener('click', () => { $('rating').close(); notify(button.dataset.rating); }));
     $('rating-manual').addEventListener('submit', (event) => { event.preventDefault(); const raw = $('score-input').value; const score = Number(raw); if (!raw || !Number.isFinite(score) || score < 0 || score > 10 || Math.abs(score * 10 - Math.round(score * 10)) > 1e-8) { $('score-error').textContent = '请输入 0–10 的数字，最多一位小数'; $('score-input').setAttribute('aria-invalid', 'true'); return; } $('score-input').removeAttribute('aria-invalid'); $('rating').close(); notify(`已记录评分 ${score.toFixed(1)}（示例）`); });
     $('surface').addEventListener('change', () => document.documentElement.style.setProperty('--surface', $('surface').value));
+    $('preview-frame').addEventListener('load', render);
     addEventListener('message', event => {
-      if(event.origin !== location.origin || event.source !== $('preview-frame').contentWindow) return;
+      if(!isTrustedOrigin(event.origin) || event.source !== $('preview-frame').contentWindow) return;
       if(event.data.type === 'agedm-ready') render();
-      if(event.data.type === 'agedm-block' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('屏蔽这部动漫？','加入名单后，这部动漫将从更新页隐藏。',name,()=>{blocked=[name,...blocked.filter(value=>value!==name)];render();notify('已加入屏蔽名单');},'确认屏蔽'); }
-      if(event.data.type === 'agedm-unblock' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('移出屏蔽名单？','移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示在更新页。',name,()=>removeBlocked(name),'移出名单'); }
+      if(event.data.type === 'agedm-block' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('屏蔽这部动漫？','加入名单后，这部动漫将从列表隐藏。',name,()=>{blocked=[name,...blocked.filter(value=>value!==name)];render();notify('已加入屏蔽名单');},'确认屏蔽'); }
+      if(event.data.type === 'agedm-unblock' && typeof event.data.name === 'string') { const name=event.data.name; showConfirm('移出屏蔽名单？','移出后，这部动漫将不再计入屏蔽名单；启用屏蔽时会重新显示。',name,()=>removeBlocked(name),'移出名单'); }
     });
     render();
   </script>

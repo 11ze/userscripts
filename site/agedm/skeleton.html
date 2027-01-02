@@ -3,62 +3,151 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>示例站 · 一周更新（占位骨架）</title>
+<title>示例站 · 多页占位骨架</title>
 <style>
-  :root { color-scheme: dark; --page:#171a21; --panel:#1e222b; --line:rgba(255,255,255,.09); --text:#e9ebf0; --muted:#9aa0ae; --accent:#dc3545; --accent-hover:#c82333; }
+  :root {
+    color-scheme: dark;
+    --page: #171a21;
+    --panel: #1e222b;
+    --panel-inner: #242934;
+    --line: rgba(255, 255, 255, .09);
+    --text: #e9ebf0;
+    --muted: #b1b5c1;
+    --accent: #dc3545;
+    --accent-hover: #c82333;
+    --rating: #ff9900;
+    --rating-bg: rgba(0, 0, 0, .8);
+    --row-rating-bg: rgba(0, 0, 0, .45);
+  }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
   a { color: inherit; }
+  button, select { font: inherit; }
   .site-head { position: sticky; top: 0; z-index: 5; background: #101319; border-bottom: 1px solid var(--line); }
   .site-head-inner { max-width: 1180px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: 9px; text-decoration: none; font-weight: 650; letter-spacing: .02em; }
   .brand-mark { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #dc3545, #7a2c3d); display: grid; place-items: center; font-size: 13px; color: #fff; }
-  .site-nav { display: flex; gap: 18px; font-size: 13px; color: var(--muted); }
-  .site-nav a { text-decoration: none; padding: 4px 0; border-bottom: 2px solid transparent; }
-  .site-nav a[aria-current] { color: var(--text); border-bottom-color: var(--accent); }
+  .site-nav { display: flex; gap: 18px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+  .site-nav a { text-decoration: none; padding: 4px 0; border-bottom: 2px solid transparent; cursor: pointer; }
+  .site-nav a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
   .site-nav a:hover { color: var(--text); }
+  .site-nav a:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; border-radius: 2px; }
   .site-search { margin-left: auto; display: flex; gap: 6px; }
   .site-search input { width: 190px; padding: 7px 10px; font: inherit; font-size: 12.5px; color: var(--text); background: #1b1f27; border: 1px solid var(--line); border-radius: 7px; }
   .site-search button, .login { padding: 7px 13px; font: inherit; font-size: 12.5px; color: var(--text); background: #232833; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
   .login { background: var(--accent); border-color: transparent; color: #fff; }
   .site-main { max-width: 1180px; margin: 0 auto; padding: 22px 20px 48px; }
-  .update-section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .page-view[hidden] { display: none; }
+  .section-box { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .section-box + .section-box { margin-top: 16px; }
+  .section-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .section-hd h2, .section-hd h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .section-hd .badge { padding: 2px 8px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, .24); background: rgba(255, 255, 255, .08); color: var(--text); font-size: 11.5px; text-decoration: none; }
+  .home-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+  .home-side { display: flex; flex-direction: column; gap: 16px; }
   .day-divider { display: flex; align-items: center; gap: 12px; margin: 6px 0 16px; color: var(--muted); font-size: 12px; }
   .day-divider::before, .day-divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
-  .day-divider span { padding: 3px 12px; border: 1px solid rgba(220,53,69,.5); border-radius: 999px; color: #ffb3ba; }
+  .day-divider span { padding: 3px 12px; border: 1px solid rgba(220, 53, 69, .5); border-radius: 999px; color: #ffb3ba; }
+  .day-divider.spaced { margin-top: 26px; }
   .card-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
-  @media (max-width: 980px) { .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @media (max-width: 620px) { .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .site-search { display: none; } }
+  .card-grid.cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .col[hidden] { display: none; }
   .video_item { position: relative; }
   .video_item--image { position: relative; border-radius: 9px; overflow: hidden; background: #262b36; }
-  .poster { aspect-ratio: 3 / 4; display: grid; place-items: center; font-size: 34px; font-weight: 650; color: rgba(255,255,255,.85); letter-spacing: .04em; }
+  .poster { aspect-ratio: 3 / 4; display: grid; place-items: center; font-size: 34px; font-weight: 650; color: rgba(255, 255, 255, .85); letter-spacing: .04em; }
   .poster.p1 { background: linear-gradient(150deg, #3c4a63, #223043); }
   .poster.p2 { background: linear-gradient(150deg, #5b3a46, #33232c); }
   .poster.p3 { background: linear-gradient(150deg, #3f5648, #24332b); }
   .poster.p4 { background: linear-gradient(150deg, #5a4a32, #33291d); }
   .poster.p5 { background: linear-gradient(150deg, #443a5e, #271f3a); }
   .poster.p6 { background: linear-gradient(150deg, #35515a, #1f3036); }
-  .video_item--info { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 7px; border-radius: 5px; background: rgba(10,12,17,.78); font-size: 11px; color: #dfe3ea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .video_item--info { position: absolute; right: 5px; bottom: 5px; max-width: 72%; padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, .8); font-size: 11.5px; line-height: 1.3; color: #dfe3ea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .video_item-title { padding: 8px 2px 2px; font-size: 12.5px; line-height: 1.5; text-align: center; }
-  .video_item-title a { display: block; color: #dfe3ea; text-decoration: none; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .video_item-title a { display: -webkit-box; color: #dfe3ea; text-decoration: none; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .video_item-title a:hover { color: #fff; }
-  .design-block { position: absolute; top: 6px; right: 6px; z-index: 10; width: 22px; height: 22px; padding: 0; border: 1px solid rgba(255,255,255,.75); border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; box-shadow: 0 2px 8px #0004; box-sizing: border-box; transition: opacity .15s ease, background-color .15s ease; }
+  .design-block { position: absolute; top: 4px; right: 4px; z-index: 10; width: 22px; height: 22px; padding: 0; border: 1px solid rgba(255, 255, 255, .75); border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; cursor: pointer; opacity: 0; font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; box-shadow: 0 2px 8px #0004; box-sizing: border-box; transition: opacity .15s ease, background-color .15s ease; }
   .video_item:hover .design-block, .video_item:focus-within .design-block { opacity: 1; }
   .design-block svg { display: block; width: 12px; height: 12px; pointer-events: none; }
   .design-block:hover { background: var(--accent-hover); }
-  .design-block.is-remove { left: 4px; right: auto; top: 4px; width: auto; height: 24px; padding: 0 10px; border-radius: 12px; border-color: rgba(255,255,255,.4); background: var(--accent); color: #fff; opacity: 1; font-size: 12px; font-weight: 600; letter-spacing: .2px; box-shadow: 0 3px 10px #0006; }
+  .design-block.is-remove { left: 4px; right: auto; top: 4px; width: auto; height: 24px; padding: 0 10px; border-radius: 12px; border-color: rgba(255, 255, 255, .4); background: var(--accent); color: #fff; opacity: 1; font-size: 12px; font-weight: 600; letter-spacing: .2px; box-shadow: 0 3px 10px #0006; }
   .design-block.is-remove:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
   .design-block.is-remove:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .agedm-11ze-rating, .agedm-11ze-row-rating { border-radius: 4px; color: var(--rating); font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+  .agedm-11ze-rating.is-empty, .agedm-11ze-row-rating.is-empty { color: var(--muted); font-weight: 400; }
+  .agedm-11ze-rating { position: absolute; top: 5px; left: 5px; z-index: 9; padding: 2px 6px; background: var(--rating-bg); pointer-events: auto; }
+  .video_item:has(.design-block.is-remove) .agedm-11ze-rating { top: 32px; }
+  .agedm-11ze-row-rating { position: relative; z-index: 2; flex-shrink: 0; align-self: center; margin: 0 6px; padding: 1px 5px; background: var(--row-rating-bg); }
+  .week-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+  .week-tabs button { padding: 6px 10px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: transparent; color: var(--muted); font-size: 12.5px; cursor: pointer; }
+  .week-tabs button.active { background: var(--panel-inner); border-color: var(--line); color: var(--text); font-weight: 600; }
+  .text_list_box .tab-pane[hidden] { display: none; }
+  .text_list_item { list-style: none; margin: 0; padding: 0 8px; background: var(--panel-inner); border: 1px solid var(--line); border-radius: 6px; }
+  .text_list_box.weekly_list .text_list_item { border-top: 0; border-radius: 0 0 6px 6px; }
+  .text_list_item li { padding: 10px 0; border-bottom: 1px dashed #3c3f42; font-size: 13px; }
+  .text_list_item li:last-child { border-bottom: 0; }
+  .text_list_item li[hidden] { display: none; }
+  .row-flex { display: flex; align-items: center; position: relative; }
+  .row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-title a { text-decoration: none; }
+  .row-title a.stretched-link::after { position: absolute; inset: 0; z-index: 1; content: ""; }
+  .title_sub { flex-shrink: 0; font-size: 12px; color: #c7d4e5; white-space: nowrap; }
+  .links-note { font-size: 11.5px; color: var(--muted); margin: 0 0 8px; }
+  .links-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+  .links-wrap a { padding: 4px 10px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel-inner); font-size: 12px; text-decoration: none; color: #dfe3ea; }
+  .detail-top { display: grid; grid-template-columns: 180px minmax(0, 1fr) 220px; gap: 20px; align-items: start; }
+  .detail-poster { border-radius: 10px; overflow: hidden; }
+  .detail-title { margin: 0 0 10px; font-size: 22px; font-weight: 600; }
+  .detail-info-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .detail-info-list li { display: flex; gap: 8px; padding: 7px 0; border-bottom: 1px dashed rgba(255, 255, 255, .08); font-size: 13px; }
+  .detail-tag { flex-shrink: 0; color: var(--muted); }
+  .score-text { color: var(--rating); font-weight: 600; }
+  .related-card { background: var(--panel-inner); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .related-card h3 { margin: 0 0 8px; font-size: 14px; color: #ff8a95; }
+  .detail_related_list { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+  .detail_related_list li { padding: 6px 0; border-bottom: 1px dashed rgba(255, 255, 255, .08); }
+  .detail_related_list li:last-child { border-bottom: 0; }
+  .detail_related_list a { text-decoration: none; }
+  .detail-sub-title { margin: 22px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 15px; color: #ff8a95; }
+  .play-layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; align-items: start; }
+  .player-stage { aspect-ratio: 16 / 9; border-radius: 10px; background: radial-gradient(circle at 50% 45%, #2b3140, #11141a); border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+  .play-meta { background: var(--panel-inner); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .play-meta h2 { margin: 0 0 10px; font-size: 17px; }
+  .video_detail_info { font-size: 13px; padding: 6px 0; border-bottom: 1px dashed rgba(255, 255, 255, .08); color: #dfe3ea; }
+  .video_detail_info:last-child { border-bottom: 0; }
+  .rank-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .rank-head select { background: #2a2f3b; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-size: 13px; }
+  .rank-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .rank-col h3 { margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); text-align: center; font-size: 14px; color: #ff8a95; }
+  .rank_list_item { display: flex; align-items: center; height: 40px; line-height: 40px; border-bottom: 1px dashed #3c3f42; }
+  .rank_list_item[hidden] { display: none; }
+  .rank_list_item_no { width: 28px; flex-shrink: 0; font-size: 13px; font-style: italic; color: var(--muted); }
+  .rank_list_item_no.top { color: #ffc107; font-weight: 600; }
+  .rank_list_item_title { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank_list_item_title a { text-decoration: none; }
+  .rank_list_item_views { flex-shrink: 0; font-size: 12px; color: var(--muted); }
   .site-foot { max-width: 1180px; margin: 0 auto; padding: 0 20px 30px; color: var(--muted); font-size: 11.5px; }
+  @media (max-width: 980px) {
+    .home-layout, .play-layout, .detail-top { grid-template-columns: minmax(0, 1fr); }
+    .card-grid, .card-grid.cols-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .rank-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 620px) {
+    .card-grid, .card-grid.cols-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .site-search { display: none; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <header class="site-head">
   <div class="site-head-inner">
-    <a class="brand" href="#"><span class="brand-mark">例</span>示例站</a>
+    <a class="brand" href="#" data-page="home"><span class="brand-mark">例</span>示例站</a>
     <nav class="site-nav" aria-label="站点导航">
-      <a href="#">首页</a><a href="#">目录</a><a href="#" aria-current="page">一周更新</a><a href="#">排行榜</a>
+      <a href="#" data-page="home" aria-current="page">首页</a>
+      <a href="#" data-page="update">一周更新</a>
+      <a href="#" data-page="detail">详情页</a>
+      <a href="#" data-page="play">播放页</a>
+      <a href="#" data-page="rank">排行榜</a>
     </nav>
     <form class="site-search" onsubmit="return false">
       <input type="search" placeholder="输入番名搜索" aria-label="搜索番名">
@@ -69,44 +158,233 @@
 </header>
 
 <main class="site-main">
-  <section class="update-section" aria-label="一周更新">
-    <div class="day-divider"><span>今天</span></div>
-    <div class="card-grid">
-      <div class="col"><div class="video_item">
-        <div class="video_item--image"><div class="poster p1">星</div><span class="video_item--info">第05集</span></div>
-        <div class="video_item-title"><a href="#">示例番剧·星屑</a></div>
-      </div></div>
-      <div class="col"><div class="video_item">
-        <div class="video_item--image"><div class="poster p2">回</div><span class="video_item--info">第17集</span></div>
-        <div class="video_item-title"><a href="#">示例番剧·回声</a></div>
-      </div></div>
-      <div class="col"><div class="video_item">
-        <div class="video_item--image"><div class="poster p3">潮</div><span class="video_item--info">第04集</span></div>
-        <div class="video_item-title"><a href="#">示例番剧·潮汐</a></div>
-      </div></div>
-      <div class="col"><div class="video_item">
-        <div class="video_item--image"><div class="poster p4">长</div><span class="video_item--info">第12集</span></div>
-        <div class="video_item-title"><a href="#">示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压</a></div>
-      </div></div>
-      <div class="col"><div class="video_item">
-        <div class="video_item--image"><div class="poster p5">夜</div><span class="video_item--info">第08集</span></div>
-        <div class="video_item-title"><a href="#">示例番剧·夜航</a></div>
-      </div></div>
-      <div class="col"><div class="video_item">
-        <div class="video_item--image"><div class="poster p6">灯</div><span class="video_item--info">第03集</span></div>
-        <div class="video_item-title"><a href="#">示例番剧·纸灯</a></div>
-      </div></div>
+  <section class="page-view" data-page-view="home" aria-label="首页">
+    <div class="home-layout">
+      <div>
+        <div class="section-box">
+          <div class="section-hd"><h2>最近更新</h2><a class="badge" href="#" data-page="update">更多 »</a></div>
+          <div class="card-grid cols-5">
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p1">星</div><span class="video_item--info">第05集</span></div><div class="video_item-title"><a href="#">示例番剧·星屑</a></div></div></div>
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p2">回</div><span class="video_item--info">第17集</span></div><div class="video_item-title"><a href="#">示例番剧·回声</a></div></div></div>
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p3">潮</div><span class="video_item--info">第04集</span></div><div class="video_item-title"><a href="#">示例番剧·潮汐</a></div></div></div>
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p5">夜</div><span class="video_item--info">第08集</span></div><div class="video_item-title"><a href="#">示例番剧·夜航</a></div></div></div>
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p6">灯</div><span class="video_item--info">第03集</span></div><div class="video_item-title"><a href="#">示例番剧·纸灯</a></div></div></div>
+          </div>
+        </div>
+        <div class="section-box">
+          <div class="section-hd"><h2>今日推荐</h2><span class="badge">更多 »</span></div>
+          <div class="card-grid cols-5">
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p4">长</div><span class="video_item--info">第12集</span></div><div class="video_item-title"><a href="#">示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压</a></div></div></div>
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p2">回</div><span class="video_item--info">[TV 01-12]</span></div><div class="video_item-title"><a href="#">示例番剧·回声</a></div></div></div>
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p6">灯</div><span class="video_item--info">第03集</span></div><div class="video_item-title"><a href="#">示例番剧·纸灯</a></div></div></div>
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p3">潮</div><span class="video_item--info">第04集</span></div><div class="video_item-title"><a href="#">示例番剧·潮汐</a></div></div></div>
+            <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p5">夜</div><span class="video_item--info">第08集</span></div><div class="video_item-title"><a href="#">示例番剧·夜航</a></div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="home-side">
+        <div class="section-box text_list_box weekly_list">
+          <div class="section-hd"><h3>本周放送列表</h3></div>
+          <div class="week-tabs" role="tablist">
+            <button type="button" class="active" data-week-tab="sat">周六</button>
+            <button type="button" data-week-tab="sun">周日</button>
+          </div>
+          <div class="tab-pane" data-week-pane="sat">
+            <ul class="text_list_item">
+              <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·星屑</a></div><div class="title_sub">00:00 第05集</div></div></li>
+              <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·回声</a></div><div class="title_sub">01:30 第17集</div></div></li>
+              <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·潮汐</a></div><div class="title_sub">21:00 第04集</div></div></li>
+              <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·夜航</a></div><div class="title_sub">23:30 第08集</div></div></li>
+            </ul>
+          </div>
+          <div class="tab-pane" data-week-pane="sun" hidden>
+            <ul class="text_list_item">
+              <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·纸灯</a></div><div class="title_sub">18:00 第03集</div></div></li>
+              <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压</a></div><div class="title_sub">22:00 第12集</div></div></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="section-box text_list_box recent_update_list">
+          <div class="section-hd"><h3>最近更新</h3></div>
+          <ul class="text_list_item">
+            <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·星屑</a></div><div class="title_sub">2027-01-02</div></div></li>
+            <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·回声</a></div><div class="title_sub">2027-01-02</div></div></li>
+            <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·纸灯</a></div><div class="title_sub">2027-01-01</div></div></li>
+            <li data-text-row><div class="row-flex"><div class="row-title"><a class="stretched-link" href="#">示例番剧·潮汐</a></div><div class="title_sub">2026-12-30</div></div></li>
+          </ul>
+        </div>
+
+        <div class="section-box text_list_box links">
+          <div class="section-hd"><h3>友情链接</h3></div>
+          <p class="links-note">跳过 .links：即使同名也不屏蔽、不加评分。</p>
+          <div class="links-wrap">
+            <a href="#">示例番剧·星屑</a>
+            <a href="#">示例站点甲</a>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="page-view" data-page-view="update" aria-label="一周更新" hidden>
+    <div class="section-box">
+      <div class="day-divider"><span>今天 (土曜日/周六)</span></div>
+      <div class="card-grid">
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p1">星</div><span class="video_item--info">第05集</span></div><div class="video_item-title"><a href="#">示例番剧·星屑</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p2">回</div><span class="video_item--info">第17集</span></div><div class="video_item-title"><a href="#">示例番剧·回声</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p3">潮</div><span class="video_item--info">第04集</span></div><div class="video_item-title"><a href="#">示例番剧·潮汐</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p4">长</div><span class="video_item--info">第12集</span></div><div class="video_item-title"><a href="#">示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p5">夜</div><span class="video_item--info">第08集</span></div><div class="video_item-title"><a href="#">示例番剧·夜航</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p6">灯</div><span class="video_item--info">第03集</span></div><div class="video_item-title"><a href="#">示例番剧·纸灯</a></div></div></div>
+      </div>
+      <div class="day-divider spaced"><span>昨天 (金曜日/周五)</span></div>
+      <div class="card-grid">
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p2">回</div><span class="video_item--info">第16集</span></div><div class="video_item-title"><a href="#">示例番剧·回声</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p6">灯</div><span class="video_item--info">第02集</span></div><div class="video_item-title"><a href="#">示例番剧·纸灯</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p3">潮</div><span class="video_item--info">第03集</span></div><div class="video_item-title"><a href="#">示例番剧·潮汐</a></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page-view" data-page-view="detail" aria-label="详情页" hidden>
+    <div class="section-box">
+      <div class="detail-top">
+        <div class="detail-poster"><div class="poster p2">回</div></div>
+        <div>
+          <h2 class="detail-title">示例番剧·回声</h2>
+          <ul class="detail-info-list">
+            <li><span class="detail-tag">地区：</span><span>示例地区</span></li>
+            <li><span class="detail-tag">播放状态：</span><span>连载中</span></li>
+            <li><span class="detail-tag">豆瓣评分：</span><span><span class="score-text">9.1</span>（示例番剧·回声，2026-12-18 记录）</span></li>
+          </ul>
+        </div>
+        <aside class="related-card">
+          <h3>相关动画（不受屏蔽影响）</h3>
+          <ul class="detail_related_list">
+            <li><a href="#">示例番剧·星屑</a></li>
+            <li><a href="#">示例番剧·回声 前篇</a></li>
+          </ul>
+        </aside>
+      </div>
+      <h3 class="detail-sub-title">相关推荐</h3>
+      <div class="card-grid">
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p1">星</div><span class="video_item--info">第05集</span></div><div class="video_item-title"><a href="#">示例番剧·星屑</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p3">潮</div><span class="video_item--info">第04集</span></div><div class="video_item-title"><a href="#">示例番剧·潮汐</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p4">长</div><span class="video_item--info">第12集</span></div><div class="video_item-title"><a href="#">示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p5">夜</div><span class="video_item--info">第08集</span></div><div class="video_item-title"><a href="#">示例番剧·夜航</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p6">灯</div><span class="video_item--info">第03集</span></div><div class="video_item-title"><a href="#">示例番剧·纸灯</a></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page-view" data-page-view="play" aria-label="播放页" hidden>
+    <div class="section-box">
+      <div class="play-layout">
+        <div class="player-stage">播放器占位区域（16:9）</div>
+        <div class="play-meta">
+          <h2>示例番剧·回声</h2>
+          <div class="video_detail_info">当前集数：第17集</div>
+          <div class="video_detail_info">播放状态：连载中</div>
+          <div class="video_detail_info"><span>豆瓣评分：</span><span class="score-text">9.1</span>（示例番剧·回声，2026-12-18 记录）</div>
+        </div>
+      </div>
+      <h3 class="detail-sub-title">相关推荐</h3>
+      <div class="card-grid">
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p1">星</div><span class="video_item--info">第05集</span></div><div class="video_item-title"><a href="#">示例番剧·星屑</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p3">潮</div><span class="video_item--info">第04集</span></div><div class="video_item-title"><a href="#">示例番剧·潮汐</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p4">长</div><span class="video_item--info">第12集</span></div><div class="video_item-title"><a href="#">示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p5">夜</div><span class="video_item--info">第08集</span></div><div class="video_item-title"><a href="#">示例番剧·夜航</a></div></div></div>
+        <div class="col"><div class="video_item"><div class="video_item--image"><div class="poster p6">灯</div><span class="video_item--info">第03集</span></div><div class="video_item-title"><a href="#">示例番剧·纸灯</a></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page-view" data-page-view="rank" aria-label="排行榜" hidden>
+    <div class="section-box">
+      <div class="rank-head">
+        <select aria-label="筛选年份">
+          <option value="all">请选择年份</option>
+          <option value="2027">2027</option>
+          <option value="2026">2026</option>
+        </select>
+        <span style="font-size: 12px; color: var(--muted);">文本行仅隐藏与显示评分，不加行内操作按钮</span>
+      </div>
+      <div class="rank-grid">
+        <div class="rank-col">
+          <h3>周榜 TOP50</h3>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">1</div><div class="rank_list_item_title"><a href="#">示例番剧·星屑</a></div><div class="rank_list_item_views">10.7w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">2</div><div class="rank_list_item_title"><a href="#">示例番剧·回声</a></div><div class="rank_list_item_views">7.2w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">3</div><div class="rank_list_item_title"><a href="#">示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压</a></div><div class="rank_list_item_views">4.7w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no">4</div><div class="rank_list_item_title"><a href="#">示例番剧·潮汐</a></div><div class="rank_list_item_views">3.6w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no">5</div><div class="rank_list_item_title"><a href="#">示例番剧·夜航</a></div><div class="rank_list_item_views">2.8w</div></div>
+        </div>
+        <div class="rank-col">
+          <h3>月榜 TOP50</h3>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">1</div><div class="rank_list_item_title"><a href="#">示例番剧·回声</a></div><div class="rank_list_item_views">28.1w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">2</div><div class="rank_list_item_title"><a href="#">示例番剧·星屑</a></div><div class="rank_list_item_views">21.4w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">3</div><div class="rank_list_item_title"><a href="#">示例番剧·纸灯</a></div><div class="rank_list_item_views">16.3w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no">4</div><div class="rank_list_item_title"><a href="#">示例番剧·潮汐</a></div><div class="rank_list_item_views">11.9w</div></div>
+        </div>
+        <div class="rank-col">
+          <h3>总榜 TOP50</h3>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">1</div><div class="rank_list_item_title"><a href="#">示例番剧·纸灯</a></div><div class="rank_list_item_views">89.5w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">2</div><div class="rank_list_item_title"><a href="#">示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压</a></div><div class="rank_list_item_views">72.0w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no top">3</div><div class="rank_list_item_title"><a href="#">示例番剧·回声</a></div><div class="rank_list_item_views">65.2w</div></div>
+          <div class="rank_list_item" data-text-row><div class="rank_list_item_no">4</div><div class="rank_list_item_title"><a href="#">示例番剧·夜航</a></div><div class="rank_list_item_views">44.8w</div></div>
+        </div>
+      </div>
     </div>
   </section>
 </main>
-<footer class="site-foot">占位骨架：只保留原站的导航、分组与卡片结构，海报为色块占位，不含原站内容与样式。</footer>
+<footer class="site-foot">占位骨架：模拟首页、一周更新、详情页、播放页与排行榜 5 类桌面视图，海报为色块占位，不含原站内容与图片。</footer>
 
 <script>
   'use strict';
+  const targetOrigin = location.origin === 'null' ? '*' : location.origin;
+  function isTrustedOrigin(origin) { return location.origin === 'null' || origin === location.origin; }
+  const DEFAULT_RATINGS = {
+    '示例番剧·星屑': { rating: 8.6, name: '示例番剧·星屑', date: '2026-12-20' },
+    '示例番剧·回声': { rating: 9.1, name: '示例番剧·回声', date: '2026-12-18' },
+    '示例番剧·潮汐': { rating: null, name: '示例番剧·潮汐', date: '2026-12-25' },
+    '示例番剧·长标题：这是一条名称很长的动漫条目，用来检查换行与按钮挤压': { rating: 7.8, name: '示例番剧·长标题', date: '2026-12-15' },
+    '示例番剧·纸灯': { rating: 8.3, name: '示例番剧·纸灯', date: '2026-12-10' },
+  };
   const cards = [...document.querySelectorAll('.video_item')];
+  const textRows = [...document.querySelectorAll('[data-text-row]')];
+  const navLinks = [...document.querySelectorAll('.site-nav a[data-page]')];
+  const pageViews = [...document.querySelectorAll('[data-page-view]')];
+  const weekTabs = [...document.querySelectorAll('[data-week-tab]')];
+  const weekPanes = [...document.querySelectorAll('[data-week-pane]')];
   const blockIcon = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3L9 9M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>';
+
+  function switchPage(page) {
+    for (const view of pageViews) view.hidden = view.dataset.pageView !== page;
+    for (const link of navLinks) {
+      if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+  }
+
+  for (const el of document.querySelectorAll('[data-page]')) {
+    el.addEventListener('click', (event) => {
+      event.preventDefault();
+      switchPage(el.dataset.page);
+    });
+  }
+
+  for (const tab of weekTabs) {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.weekTab;
+      for (const btn of weekTabs) btn.classList.toggle('active', btn === tab);
+      for (const pane of weekPanes) pane.hidden = pane.dataset.weekPane !== target;
+    });
+  }
+
   for (const card of cards) {
     const name = card.querySelector('.video_item-title a').textContent.trim();
+    const image = card.querySelector('.video_item--image');
     card.dataset.designName = name;
     const button = document.createElement('button');
     button.className = 'design-block';
@@ -114,28 +392,71 @@
     button.dataset.action = 'block';
     button.setAttribute('aria-label', '屏蔽' + name);
     button.innerHTML = blockIcon;
-    button.addEventListener('click', () => parent.postMessage({ type: button.dataset.action === 'remove' ? 'agedm-unblock' : 'agedm-block', name }, location.origin));
-    card.appendChild(button);
+    button.addEventListener('click', () => parent.postMessage({ type: button.dataset.action === 'remove' ? 'agedm-unblock' : 'agedm-block', name }, targetOrigin));
+    image.appendChild(button);
   }
-  addEventListener('message', (event) => {
-    if (event.origin !== location.origin || event.source !== parent || event.data.type !== 'agedm-state') return;
-    const blocked = new Set(event.data.blocked);
+
+  for (const row of textRows) {
+    row.dataset.designName = row.querySelector('a').textContent.trim();
+  }
+
+  function syncBadge(container, className, entry, insertBeforeEl) {
+    let badge = container.querySelector('.' + className);
+    if (!entry) {
+      if (badge) badge.remove();
+      return;
+    }
+    const isEmpty = entry.rating === null;
+    const score = isEmpty ? '暂无' : String(entry.rating);
+    const verb = isEmpty ? '查过' : '记录';
+    const tip = isEmpty
+      ? `豆瓣暂无评分（${entry.name}，${entry.date} ${verb}）`
+      : `豆瓣评分 ${score}（${entry.name}，${entry.date} ${verb}）`;
+    const fullClass = isEmpty ? className + ' is-empty' : className;
+    if (!badge) {
+      badge = document.createElement('span');
+      if (insertBeforeEl) container.insertBefore(badge, insertBeforeEl);
+      else container.appendChild(badge);
+    }
+    badge.className = fullClass;
+    badge.textContent = score;
+    badge.title = tip;
+  }
+
+  function applyState({ enabled, blocked: blockedList, ratings }) {
+    const blocked = new Set(blockedList || []);
+    const ratingMap = ratings || DEFAULT_RATINGS;
     for (const card of cards) {
       const name = card.dataset.designName;
       const isBlocked = blocked.has(name);
-      card.parentElement.hidden = event.data.enabled && isBlocked;
+      card.parentElement.hidden = enabled && isBlocked;
       const button = card.querySelector('button.design-block');
-      const removable = !event.data.enabled && isBlocked;
-      button.hidden = event.data.enabled ? false : !isBlocked;
+      const removable = !enabled && isBlocked;
+      button.hidden = enabled ? false : !isBlocked;
       button.classList.toggle('is-remove', removable);
       button.dataset.action = removable ? 'remove' : 'block';
       button.setAttribute('aria-label', removable ? '移出名单：' + name : '屏蔽' + name);
       button.title = removable ? '移出屏蔽名单' : '屏蔽';
       button.innerHTML = removable ? '移出名单' : blockIcon;
+      syncBadge(card.querySelector('.video_item--image'), 'agedm-11ze-rating', ratingMap[name], null);
     }
+    for (const row of textRows) {
+      const name = row.dataset.designName;
+      row.hidden = enabled && blocked.has(name);
+      const container = row.querySelector('.row-flex') || row;
+      const anchor = container.querySelector('.title_sub') || container.querySelector('.rank_list_item_views');
+      syncBadge(container, 'agedm-11ze-row-rating', ratingMap[name], anchor);
+    }
+  }
+
+  addEventListener('message', (event) => {
+    if (!isTrustedOrigin(event.origin) || event.source !== parent || event.data.type !== 'agedm-state') return;
+    applyState(event.data);
   });
-  document.querySelectorAll('a,form').forEach((element) => element.addEventListener(element.tagName === 'FORM' ? 'submit' : 'click', (event) => event.preventDefault()));
-  parent.postMessage({ type: 'agedm-ready', names: cards.map((card) => card.dataset.designName) }, location.origin);
+
+  applyState({ enabled: true, blocked: [], ratings: DEFAULT_RATINGS });
+  document.querySelectorAll('a:not([data-page]),form').forEach((element) => element.addEventListener(element.tagName === 'FORM' ? 'submit' : 'click', (event) => event.preventDefault()));
+  parent.postMessage({ type: 'agedm-ready', names: [...new Set(cards.map((card) => card.dataset.designName))] }, targetOrigin);
 </script>
 </body>
 </html>
